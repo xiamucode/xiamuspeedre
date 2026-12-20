@@ -11,11 +11,9 @@ This fork keeps only the Spade (♠) mode: it hooks `gettimeofday` and rescales 
 
 Click Forward, Backward to adjust the speed.
 
-Click the number to customize the speed.
+Use the preset chips or the +/- buttons to adjust speed. Custom numeric entry is planned for a later UI update.
 
 Click Play, Pause to start or stop the speed change.
-
-If that doesn't work, try another mode.
 
 NOTE: Not all programs will work - you may need some luck.
 
@@ -59,7 +57,17 @@ VisionOS and tvOS are currently experimental.
 
 ## Build
 
-### macOS
+### Xcode (recommended)
+
+Open `LuckySpeeder.xcodeproj` in Xcode and build the `LuckySpeeder` target for an iOS device SDK.
+
+Command line:
+
+```bash
+xcodebuild -project LuckySpeeder.xcodeproj -target LuckySpeeder -sdk iphoneos -configuration Release CODE_SIGNING_ALLOWED=NO
+```
+
+### macOS legacy script
 
 ```bash
 bash build.sh arm64-apple-ios
@@ -91,3 +99,15 @@ clang -shared \
 ## Disclaimer
 
 Use this program at your own risk.
+
+
+## v0.1.0 architecture migration
+
+The `develop` branch introduces an Xcode project and a `SpeedController` facade.
+The existing Spade UI and timing implementation are intentionally retained during
+this incremental migration. The wrapper header now contains declarations only;
+its implementation lives in `LuckySpeederWrap.m`.
+
+The Xcode project and CI workflow are an initial build scaffold. Device builds,
+runtime behavior, scene lifecycle handling, and timing accuracy must be verified
+on supported Apple platforms before treating this version as stable.
