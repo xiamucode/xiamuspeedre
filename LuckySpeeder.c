@@ -33,7 +33,6 @@ SOFTWARE.
 
 #define USec_Scale (1000000LL)
 
-#define USEC_Scale (1000000LL)
 
 static float gettimeofday_speed = 1.0;      // target speed set by user
 static double gettimeofday_cur_speed = 1.0; // smoothed speed actually applied
