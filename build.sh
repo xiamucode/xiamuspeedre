@@ -26,7 +26,7 @@ for target in "$@"; do
             -flto \
             -fvisibility=hidden \
             -Wl,-x \
-            fishhook.c LuckySpeeder.c LuckySpeederView.m Main.m \
+            fishhook.c LuckySpeeder.c LuckySpeederWrap.m SpeedController.m LuckySpeederView.m Main.m \
             -framework Foundation \
             -framework UIKit \
             -framework CoreGraphics \
@@ -48,7 +48,7 @@ for target in "$@"; do
             -flto \
             -fvisibility=hidden \
             -Wl,-x \
-            fishhook.c LuckySpeeder.c LuckySpeederView.m Main.m \
+            fishhook.c LuckySpeeder.c LuckySpeederWrap.m SpeedController.m LuckySpeederView.m Main.m \
             -framework Foundation \
             -framework UIKit \
             -framework CoreGraphics \
@@ -69,7 +69,7 @@ for target in "$@"; do
             -flto \
             -fvisibility=hidden \
             -Wl,-x \
-            fishhook.c LuckySpeeder.c LuckySpeederView.m Main.m \
+            fishhook.c LuckySpeeder.c LuckySpeederWrap.m SpeedController.m LuckySpeederView.m Main.m \
             -framework Foundation \
             -framework UIKit \
             -framework CoreGraphics \
@@ -90,7 +90,7 @@ for target in "$@"; do
             -flto \
             -fvisibility=hidden \
             -Wl,-x \
-            fishhook.c LuckySpeeder.c LuckySpeederView.m Main.m \
+            fishhook.c LuckySpeeder.c LuckySpeederWrap.m SpeedController.m LuckySpeederView.m Main.m \
             -framework Foundation \
             -framework UIKit \
             -framework CoreGraphics \

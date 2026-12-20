@@ -9,13 +9,11 @@ Hacking Applications: A Universal Game Speed Controller — **Spade mode only (g
 
 This fork keeps only the Spade (♠) mode: it hooks `gettimeofday` and rescales the returned time. The other four modes (Heart/Club/Diamond/Star) and their dependencies (SpriteKit hook, hwbp clock_gettime hook, Unity il2cpp timeScale hook) have been removed, along with the new dark frosted-glass floating UI.
 
-Click Forward, Backward to adjust the speed.
+Tap the floating bubble to open the control panel. The panel starts centered on screen; after you move it, its position is saved and restored next time.
 
-Click the number to customize the speed.
+Use the preset chips or the larger +/- buttons to adjust speed. Below 1×, button adjustments use 0.1× steps. The reset button returns the multiplier to 1×. Custom numeric entry is also supported.
 
 Click Play, Pause to start or stop the speed change.
-
-If that doesn't work, try another mode.
 
 NOTE: Not all programs will work - you may need some luck.
 
@@ -59,7 +57,17 @@ VisionOS and tvOS are currently experimental.
 
 ## Build
 
-### macOS
+### Xcode (recommended)
+
+Open `LuckySpeeder.xcodeproj` in Xcode and build the `LuckySpeeder` target for an iOS device SDK.
+
+Command line:
+
+```bash
+xcodebuild -project LuckySpeeder.xcodeproj -target LuckySpeeder -sdk iphoneos -configuration Release CODE_SIGNING_ALLOWED=NO
+```
+
+### macOS legacy script
 
 ```bash
 bash build.sh arm64-apple-ios
@@ -81,7 +89,7 @@ clang -shared \
     -fvisibility=hidden \
     -Wl,-x \
     -fuse-ld=lld \
-    fishhook.c LuckySpeeder.c LuckySpeederView.m Main.m \
+    fishhook.c LuckySpeeder.c LuckySpeederWrap.m SpeedController.m LuckySpeederView.m Main.m \
     -framework Foundation \
     -framework UIKit \
     -framework CoreGraphics \
@@ -91,3 +99,15 @@ clang -shared \
 ## Disclaimer
 
 Use this program at your own risk.
+
+
+## v0.1.0 architecture migration
+
+The `develop` branch introduces an Xcode project and a `SpeedController` facade.
+The existing Spade UI and timing implementation are intentionally retained during
+this incremental migration. The wrapper header now contains declarations only;
+its implementation lives in `LuckySpeederWrap.m`.
+
+The Xcode project and CI workflow are an initial build scaffold. Device builds,
+runtime behavior, scene lifecycle handling, and timing accuracy must be verified
+on supported Apple platforms before treating this version as stable.
