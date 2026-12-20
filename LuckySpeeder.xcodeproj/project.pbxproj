@@ -14,12 +14,13 @@
     A10000000000000000000008 /* LuckySpeederView.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = LuckySpeederView.h; sourceTree = "<group>"; };
     A10000000000000000000009 /* LuckySpeederWrap.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = LuckySpeederWrap.h; sourceTree = "<group>"; };
     A1000000000000000000000A /* fishhook.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = fishhook.h; sourceTree = "<group>"; };
-    A1000000000000000000000B /* SpeedController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = SpeedController.h; sourceTree = "<group>"; };
+    A100000000000000000000000B /* SpeedController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = SpeedController.h; sourceTree = "<group>"; };
+    A10000000000000000000027 /* LuckySpeederWrap.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = LuckySpeederWrap.m; sourceTree = "<group>"; };
     A1000000000000000000000C /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = System/Library/Frameworks/Foundation.framework; sourceTree = SDKROOT; };
     A1000000000000000000000D /* UIKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UIKit.framework; path = System/Library/Frameworks/UIKit.framework; sourceTree = SDKROOT; };
     A1000000000000000000000E /* CoreGraphics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreGraphics.framework; path = System/Library/Frameworks/CoreGraphics.framework; sourceTree = SDKROOT; };
     A1000000000000000000000F /* Products */ = {isa = PBXGroup; children = (A10000000000000000000001,); name = Products; sourceTree = "<group>"; };
-    A10000000000000000000010 /* LuckySpeeder */ = {isa = PBXGroup; children = (A10000000000000000000002, A10000000000000000000003, A10000000000000000000004, A10000000000000000000005, A10000000000000000000006, A10000000000000000000007, A10000000000000000000008, A10000000000000000000009, A1000000000000000000000A, A1000000000000000000000B, A10000000000000000000011, A10000000000000000000012, A10000000000000000000013,); path = LuckySpeeder; sourceTree = "<group>"; };
+    A10000000000000000000010 /* LuckySpeeder */ = {isa = PBXGroup; children = (A10000000000000000000002, A10000000000000000000003, A10000000000000000000004, A10000000000000000000005, A10000000000000000000006, A10000000000000000000007, A10000000000000000000008, A10000000000000000000009, A1000000000000000000000A, A1000000000000000000000B, A10000000000000000000027, A10000000000000000000011, A10000000000000000000012, A10000000000000000000013,); sourceTree = "<group>"; };
     A10000000000000000000011 /* Frameworks */ = {isa = PBXGroup; children = (A1000000000000000000000C, A1000000000000000000000D, A1000000000000000000000E,); name = Frameworks; sourceTree = "<group>"; };
     A10000000000000000000012 /* Sources */ = {isa = PBXGroup; children = (); name = Sources; sourceTree = "<group>"; };
     A10000000000000000000013 /* Build Files */ = {isa = PBXGroup; children = (); name = Build Files; sourceTree = "<group>"; };
@@ -28,10 +29,11 @@
     A10000000000000000000016 /* LuckySpeederView.m in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000004; };
     A10000000000000000000017 /* Main.m in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000005; };
     A10000000000000000000018 /* SpeedController.m in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000006; };
+    A10000000000000000000028 /* LuckySpeederWrap.m in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000027; };
     A10000000000000000000019 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A1000000000000000000000C; };
     A1000000000000000000001A /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A1000000000000000000000D; };
     A1000000000000000000001B /* CoreGraphics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A1000000000000000000000E; };
-    A1000000000000000000001C /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000014, A10000000000000000000015, A10000000000000000000016, A10000000000000000000017, A10000000000000000000018,); runOnlyForDeploymentPostprocessing = 0; };
+    A1000000000000000000001C /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000014, A10000000000000000000015, A10000000000000000000016, A10000000000000000000017, A10000000000000000000018, A10000000000000000000028,); runOnlyForDeploymentPostprocessing = 0; };
     A1000000000000000000001D /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000019, A1000000000000000000001A, A1000000000000000000001B,); runOnlyForDeploymentPostprocessing = 0; };
     A1000000000000000000001E /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
     A1000000000000000000001F /* LuckySpeeder */ = {isa = PBXNativeTarget; buildConfigurationList = A10000000000000000000022; buildPhases = (A1000000000000000000001C, A1000000000000000000001D, A1000000000000000000001E,); buildRules = (); dependencies = (); name = LuckySpeeder; productName = LuckySpeeder; productReference = A10000000000000000000001; productType = "com.apple.product-type.library.dynamic"; };
