@@ -15,7 +15,7 @@ jobs:
         run: |
           xcodebuild \
             -project LuckySpeeder.xcodeproj \
-            -target LuckySpeeder \
+            -scheme LuckySpeeder \
             -sdk iphoneos \
             -configuration Release \
             -derivedDataPath "$RUNNER_TEMP/LuckySpeederDerivedData" \
