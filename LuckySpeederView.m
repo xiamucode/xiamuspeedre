@@ -30,6 +30,8 @@ static const CGFloat kEdge = 8.0;
 @property(nonatomic, assign) BOOL running;
 @property(nonatomic, assign) CGFloat speed;
 @property(nonatomic, assign) CGPoint dragStartCenter;
+@property(nonatomic, assign) BOOL restoredSavedPosition;
+@property(nonatomic, assign) BOOL isApplyingSavedPosition;
 @property(nonatomic, strong) UIView *bubble;
 @property(nonatomic, strong) UILabel *bubbleLabel;
 @property(nonatomic, strong) UIVisualEffectView *card;
@@ -50,7 +52,9 @@ static const CGFloat kEdge = 8.0;
   self = [super initWithFrame:CGRectMake(MAX(8, size.width - kBubbleD - 24), size.height * 0.30, kBubbleD, kBubbleD)];
   if (!self) return nil;
   self.backgroundColor = UIColor.clearColor;
-  self.speed = 5.0;
+  NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+  double savedSpeed = [defaults doubleForKey:@"LuckySpeeder.savedSpeed"];
+  self.speed = (savedSpeed >= 0.1 && savedSpeed <= 999.0) ? savedSpeed : 5.0;
   self.chips = [NSMutableArray array];
   [self buildBubble];
   [self buildCard];
@@ -58,6 +62,8 @@ static const CGFloat kEdge = 8.0;
 
   UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handlePan:)];
   pan.cancelsTouchesInView = NO;
+  pan.minimumNumberOfTouches = 1;
+  pan.maximumNumberOfTouches = 1;
   [self addGestureRecognizer:pan];
   return self;
 }
@@ -120,6 +126,7 @@ static const CGFloat kEdge = 8.0;
   self.collapseButton = [self circleButton:@"xmark" diameter:25];
   self.collapseButton.backgroundColor = [UIColor colorWithWhite:1 alpha:0.10];
   [self.collapseButton addTarget:self action:@selector(collapse) forControlEvents:UIControlEventTouchUpInside];
+  [self addPressFeedbackToControl:self.collapseButton];
   [host addSubview:self.collapseButton];
 
   for (NSUInteger i = 0; i < LSPresets().count; i++) {
@@ -130,20 +137,24 @@ static const CGFloat kEdge = 8.0;
     chip.titleLabel.font = [UIFont monospacedDigitSystemFontOfSize:11 weight:UIFontWeightSemibold];
     [chip setTitle:[self textForSpeed:LSPresets()[i].doubleValue] forState:UIControlStateNormal];
     [chip addTarget:self action:@selector(chipTapped:) forControlEvents:UIControlEventTouchUpInside];
+    [self addPressFeedbackToControl:chip];
     [self.chips addObject:chip];
     [host addSubview:chip];
   }
 
   self.minusButton = [self circleButton:@"minus" diameter:30];
   [self.minusButton addTarget:self action:@selector(minusTapped) forControlEvents:UIControlEventTouchUpInside];
+  [self addPressFeedbackToControl:self.minusButton];
   [host addSubview:self.minusButton];
 
   self.plusButton = [self circleButton:@"plus" diameter:30];
   [self.plusButton addTarget:self action:@selector(plusTapped) forControlEvents:UIControlEventTouchUpInside];
+  [self addPressFeedbackToControl:self.plusButton];
   [host addSubview:self.plusButton];
 
   self.playButton = [self circleButton:@"play.fill" diameter:38];
   [self.playButton addTarget:self action:@selector(playTapped) forControlEvents:UIControlEventTouchUpInside];
+  [self addPressFeedbackToControl:self.playButton];
   [host addSubview:self.playButton];
 
   self.valueLabel = [[UILabel alloc] init];
@@ -160,6 +171,7 @@ static const CGFloat kEdge = 8.0;
   [self.customButton setTitle:@"⌨  输入自定义倍数" forState:UIControlStateNormal];
   [self.customButton setTitleColor:UIColor.systemTealColor forState:UIControlStateNormal];
   [self.customButton addTarget:self action:@selector(customSpeedTapped) forControlEvents:UIControlEventTouchUpInside];
+  [self addPressFeedbackToControl:self.customButton];
   [host addSubview:self.customButton];
 }
 
@@ -181,6 +193,48 @@ static const CGFloat kEdge = 8.0;
   self.customButton.frame = CGRectMake(pad, 119, w - pad * 2, 34);
 }
 
+- (void)addPressFeedbackToControl:(UIControl *)control {
+  [control addTarget:self action:@selector(controlTouchDown:) forControlEvents:UIControlEventTouchDown];
+  [control addTarget:self action:@selector(controlTouchUp:) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
+}
+
+- (void)controlTouchDown:(UIControl *)control {
+  [UIView animateWithDuration:0.08 delay:0 options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction animations:^{
+    control.transform = CGAffineTransformMakeScale(0.94, 0.94);
+  } completion:nil];
+}
+
+- (void)controlTouchUp:(UIControl *)control {
+  [UIView animateWithDuration:0.16 delay:0 options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction animations:^{
+    control.transform = CGAffineTransformIdentity;
+  } completion:nil];
+}
+
+- (void)didMoveToSuperview {
+  [super didMoveToSuperview];
+  if (!self.superview || self.restoredSavedPosition) return;
+  self.restoredSavedPosition = YES;
+  NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+  if ([defaults objectForKey:@"LuckySpeeder.positionX"] && [defaults objectForKey:@"LuckySpeeder.positionY"]) {
+    CGFloat x = [defaults doubleForKey:@"LuckySpeeder.positionX"];
+    CGFloat y = [defaults doubleForKey:@"LuckySpeeder.positionY"];
+    self.isApplyingSavedPosition = YES;
+    self.center = CGPointMake(x * self.superview.bounds.size.width, y * self.superview.bounds.size.height);
+    [self clampToVisibleArea];
+    self.isApplyingSavedPosition = NO;
+  } else {
+    [self clampToVisibleArea];
+  }
+}
+
+- (void)savePosition {
+  if (!self.superview || self.isApplyingSavedPosition) return;
+  CGSize size = self.superview.bounds.size;
+  if (size.width <= 0 || size.height <= 0) return;
+  [NSUserDefaults.standardUserDefaults setDouble:self.center.x / size.width forKey:@"LuckySpeeder.positionX"];
+  [NSUserDefaults.standardUserDefaults setDouble:self.center.y / size.height forKey:@"LuckySpeeder.positionY"];
+}
+
 - (void)expand {
   if (self.expanded) return;
   self.expanded = YES;
@@ -195,6 +249,7 @@ static const CGFloat kEdge = 8.0;
     self.card.alpha = 1;
   } completion:^(BOOL finished) {
     [self clampToVisibleArea];
+    [self savePosition];
   }];
 }
 
@@ -212,6 +267,7 @@ static const CGFloat kEdge = 8.0;
   } completion:^(BOOL finished) {
     self.card.hidden = YES;
     [self clampToVisibleArea];
+    [self savePosition];
   }];
 }
 
@@ -237,12 +293,16 @@ static const CGFloat kEdge = 8.0;
     c.x = MAX(hw + kEdge, MIN(c.x, maxX));
     c.y = MAX(minY, MIN(c.y, maxY));
     self.center = c;
+    if (gesture.state == UIGestureRecognizerStateEnded || gesture.state == UIGestureRecognizerStateCancelled) {
+      [self savePosition];
+    }
   }
 }
 
 - (void)setSpeedValue:(CGFloat)value {
   value = MAX(0.1, MIN(999.0, value));
   self.speed = value;
+  [NSUserDefaults.standardUserDefaults setDouble:value forKey:@"LuckySpeeder.savedSpeed"];
   if (self.running) {
     NSError *error = nil;
     if (![[SpeedController sharedController] setSpeed:value error:&error]) {
