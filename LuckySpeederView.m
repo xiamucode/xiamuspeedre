@@ -20,10 +20,10 @@ static NSArray<NSNumber *> *LSPresets(void) {
   return values;
 }
 
-static const CGFloat kBubbleD = 38.0;
-static const CGFloat kCardW = 258.0;
-static const CGFloat kCardH = 170.0;
-static const CGFloat kEdge = 8.0;
+static const CGFloat kBubbleD = 30.0;
+static const CGFloat kCardW = 232.0;
+static const CGFloat kCardH = 148.0;
+static const CGFloat kEdge = 5.0;
 
 @interface LuckySpeederView ()
 @property(nonatomic, assign) BOOL expanded;
@@ -60,11 +60,7 @@ static const CGFloat kEdge = 8.0;
   [self buildCard];
   [self refreshUI];
 
-  UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handlePan:)];
-  pan.cancelsTouchesInView = NO;
-  pan.minimumNumberOfTouches = 1;
-  pan.maximumNumberOfTouches = 1;
-  [self addGestureRecognizer:pan];
+
   return self;
 }
 
@@ -92,12 +88,16 @@ static const CGFloat kEdge = 8.0;
   self.bubbleLabel = [[UILabel alloc] initWithFrame:self.bubble.bounds];
   self.bubbleLabel.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
   self.bubbleLabel.textAlignment = NSTextAlignmentCenter;
-  self.bubbleLabel.font = [UIFont monospacedDigitSystemFontOfSize:9 weight:UIFontWeightBold];
+  self.bubbleLabel.font = [UIFont monospacedDigitSystemFontOfSize:8 weight:UIFontWeightBold];
   self.bubbleLabel.textColor = UIColor.whiteColor;
   self.bubbleLabel.adjustsFontSizeToFitWidth = YES;
   [self.bubble addSubview:self.bubbleLabel];
 
+  UIPanGestureRecognizer *bubblePan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handleBubblePan:)];
+  bubblePan.cancelsTouchesInView = NO;
+  [self.bubble addGestureRecognizer:bubblePan];
   UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(expand)];
+  [tap requireGestureRecognizerToFail:bubblePan];
   [self.bubble addGestureRecognizer:tap];
   [self addSubview:self.bubble];
 }
@@ -114,16 +114,20 @@ static const CGFloat kEdge = 8.0;
   UIView *host = self.card.contentView;
   self.titleLabel = [[UILabel alloc] init];
   self.titleLabel.text = @"LUCKY SPEEDER";
-  self.titleLabel.font = [UIFont systemFontOfSize:10 weight:UIFontWeightBold];
+  self.titleLabel.font = [UIFont systemFontOfSize:9 weight:UIFontWeightBold];
   self.titleLabel.textColor = [UIColor colorWithWhite:1 alpha:0.68];
+  self.titleLabel.userInteractionEnabled = YES;
+  UIPanGestureRecognizer *cardPan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handleCardPan:)];
+  cardPan.cancelsTouchesInView = NO;
+  [self.titleLabel addGestureRecognizer:cardPan];
   [host addSubview:self.titleLabel];
 
   self.statusLabel = [[UILabel alloc] init];
-  self.statusLabel.font = [UIFont systemFontOfSize:9 weight:UIFontWeightMedium];
+  self.statusLabel.font = [UIFont systemFontOfSize:8 weight:UIFontWeightMedium];
   self.statusLabel.textAlignment = NSTextAlignmentRight;
   [host addSubview:self.statusLabel];
 
-  self.collapseButton = [self circleButton:@"xmark" diameter:25];
+  self.collapseButton = [self circleButton:@"xmark" diameter:22];
   self.collapseButton.backgroundColor = [UIColor colorWithWhite:1 alpha:0.10];
   [self.collapseButton addTarget:self action:@selector(collapse) forControlEvents:UIControlEventTouchUpInside];
   [self addPressFeedbackToControl:self.collapseButton];
@@ -134,7 +138,7 @@ static const CGFloat kEdge = 8.0;
     chip.tag = (NSInteger)i;
     chip.layer.cornerRadius = 9;
     chip.layer.borderWidth = 1;
-    chip.titleLabel.font = [UIFont monospacedDigitSystemFontOfSize:11 weight:UIFontWeightSemibold];
+    chip.titleLabel.font = [UIFont monospacedDigitSystemFontOfSize:10 weight:UIFontWeightSemibold];
     [chip setTitle:[self textForSpeed:LSPresets()[i].doubleValue] forState:UIControlStateNormal];
     [chip addTarget:self action:@selector(chipTapped:) forControlEvents:UIControlEventTouchUpInside];
     [self addPressFeedbackToControl:chip];
@@ -142,32 +146,32 @@ static const CGFloat kEdge = 8.0;
     [host addSubview:chip];
   }
 
-  self.minusButton = [self circleButton:@"minus" diameter:30];
+  self.minusButton = [self circleButton:@"minus" diameter:27];
   [self.minusButton addTarget:self action:@selector(minusTapped) forControlEvents:UIControlEventTouchUpInside];
   [self addPressFeedbackToControl:self.minusButton];
   [host addSubview:self.minusButton];
 
-  self.plusButton = [self circleButton:@"plus" diameter:30];
+  self.plusButton = [self circleButton:@"plus" diameter:27];
   [self.plusButton addTarget:self action:@selector(plusTapped) forControlEvents:UIControlEventTouchUpInside];
   [self addPressFeedbackToControl:self.plusButton];
   [host addSubview:self.plusButton];
 
-  self.playButton = [self circleButton:@"play.fill" diameter:38];
+  self.playButton = [self circleButton:@"play.fill" diameter:32];
   [self.playButton addTarget:self action:@selector(playTapped) forControlEvents:UIControlEventTouchUpInside];
   [self addPressFeedbackToControl:self.playButton];
   [host addSubview:self.playButton];
 
   self.valueLabel = [[UILabel alloc] init];
   self.valueLabel.textAlignment = NSTextAlignmentCenter;
-  self.valueLabel.font = [UIFont monospacedDigitSystemFontOfSize:20 weight:UIFontWeightBold];
+  self.valueLabel.font = [UIFont monospacedDigitSystemFontOfSize:17 weight:UIFontWeightBold];
   self.valueLabel.textColor = UIColor.whiteColor;
   self.valueLabel.adjustsFontSizeToFitWidth = YES;
   [host addSubview:self.valueLabel];
 
   self.customButton = [UIButton buttonWithType:UIButtonTypeSystem];
   self.customButton.backgroundColor = [UIColor colorWithRed:0.10 green:0.62 blue:0.58 alpha:0.20];
-  self.customButton.layer.cornerRadius = 10;
-  self.customButton.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
+  self.customButton.layer.cornerRadius = 8;
+  self.customButton.titleLabel.font = [UIFont systemFontOfSize:11 weight:UIFontWeightSemibold];
   [self.customButton setTitle:@"⌨  输入自定义倍数" forState:UIControlStateNormal];
   [self.customButton setTitleColor:UIColor.systemTealColor forState:UIControlStateNormal];
   [self.customButton addTarget:self action:@selector(customSpeedTapped) forControlEvents:UIControlEventTouchUpInside];
@@ -176,21 +180,21 @@ static const CGFloat kEdge = 8.0;
 }
 
 - (void)layoutCard {
-  CGFloat w = kCardW, pad = 12;
-  self.titleLabel.frame = CGRectMake(pad, 9, 126, 16);
-  self.statusLabel.frame = CGRectMake(w - 91, 9, 48, 16);
-  self.collapseButton.frame = CGRectMake(w - pad - 22, 6, 22, 22);
+  CGFloat w = kCardW, pad = 10;
+  self.titleLabel.frame = CGRectMake(pad, 7, 116, 15);
+  self.statusLabel.frame = CGRectMake(w - 82, 7, 43, 15);
+  self.collapseButton.frame = CGRectMake(w - pad - 20, 5, 20, 20);
 
-  CGFloat gap = 5, chipW = (w - pad * 2 - gap * 5) / 6.0;
+  CGFloat gap = 4, chipW = (w - pad * 2 - gap * 5) / 6.0;
   for (NSUInteger i = 0; i < self.chips.count; i++) {
-    self.chips[i].frame = CGRectMake(pad + i * (chipW + gap), 32, chipW, 25);
+    self.chips[i].frame = CGRectMake(pad + i * (chipW + gap), 27, chipW, 22);
   }
 
-  self.minusButton.frame = CGRectMake(pad + 2, 70, 30, 30);
-  self.plusButton.frame = CGRectMake(pad + 38, 70, 30, 30);
-  self.playButton.frame = CGRectMake(w - pad - 38, 66, 38, 38);
-  self.valueLabel.frame = CGRectMake(76, 65, w - 76 - 58, 40);
-  self.customButton.frame = CGRectMake(pad, 119, w - pad * 2, 34);
+  self.minusButton.frame = CGRectMake(pad + 1, 57, 27, 27);
+  self.plusButton.frame = CGRectMake(pad + 33, 57, 27, 27);
+  self.playButton.frame = CGRectMake(w - pad - 32, 54, 32, 32);
+  self.valueLabel.frame = CGRectMake(68, 53, w - 68 - 49, 34);
+  self.customButton.frame = CGRectMake(pad, 98, w - pad * 2, 30);
 }
 
 - (void)addPressFeedbackToControl:(UIControl *)control {
@@ -266,8 +270,7 @@ static const CGFloat kEdge = 8.0;
     self.bubble.alpha = 1;
   } completion:^(BOOL finished) {
     self.card.hidden = YES;
-    [self clampToVisibleArea];
-    [self savePosition];
+    [self snapBubbleToNearestEdge];
   }];
 }
 
@@ -281,22 +284,48 @@ static const CGFloat kEdge = 8.0;
   self.center = c;
 }
 
-- (void)handlePan:(UIPanGestureRecognizer *)gesture {
+- (void)moveWithPan:(UIPanGestureRecognizer *)gesture snapToEdge:(BOOL)snap {
+  if (!self.superview) return;
   if (gesture.state == UIGestureRecognizerStateBegan) self.dragStartCenter = self.center;
-  if (gesture.state == UIGestureRecognizerStateChanged || gesture.state == UIGestureRecognizerStateEnded) {
-    CGPoint t = [gesture translationInView:self.superview];
-    CGFloat hw = self.bounds.size.width / 2, hh = self.bounds.size.height / 2;
-    CGFloat maxX = self.superview.bounds.size.width - hw - kEdge;
-    CGFloat maxY = self.superview.bounds.size.height - hh - self.superview.safeAreaInsets.bottom - 4;
-    CGFloat minY = hh + self.superview.safeAreaInsets.top + 4;
-    CGPoint c = CGPointMake(self.dragStartCenter.x + t.x, self.dragStartCenter.y + t.y);
-    c.x = MAX(hw + kEdge, MIN(c.x, maxX));
-    c.y = MAX(minY, MIN(c.y, maxY));
-    self.center = c;
-    if (gesture.state == UIGestureRecognizerStateEnded || gesture.state == UIGestureRecognizerStateCancelled) {
-      [self savePosition];
-    }
+  if (gesture.state != UIGestureRecognizerStateChanged &&
+      gesture.state != UIGestureRecognizerStateEnded &&
+      gesture.state != UIGestureRecognizerStateCancelled) return;
+  CGPoint t = [gesture translationInView:self.superview];
+  CGFloat hw = self.bounds.size.width / 2, hh = self.bounds.size.height / 2;
+  CGFloat maxX = self.superview.bounds.size.width - hw - kEdge;
+  CGFloat maxY = self.superview.bounds.size.height - hh - self.superview.safeAreaInsets.bottom - 4;
+  CGFloat minY = hh + self.superview.safeAreaInsets.top + 4;
+  CGPoint c = CGPointMake(self.dragStartCenter.x + t.x, self.dragStartCenter.y + t.y);
+  c.x = MAX(hw + kEdge, MIN(c.x, maxX));
+  c.y = MAX(minY, MIN(c.y, maxY));
+  self.center = c;
+  if (gesture.state == UIGestureRecognizerStateEnded ||
+      gesture.state == UIGestureRecognizerStateCancelled) {
+    if (snap) [self snapBubbleToNearestEdge];
+    [self savePosition];
   }
+}
+
+- (void)handleBubblePan:(UIPanGestureRecognizer *)gesture {
+  [self moveWithPan:gesture snapToEdge:YES];
+}
+
+- (void)handleCardPan:(UIPanGestureRecognizer *)gesture {
+  [self moveWithPan:gesture snapToEdge:NO];
+}
+
+- (void)snapBubbleToNearestEdge {
+  if (!self.superview) return;
+  CGFloat half = self.bounds.size.width / 2;
+  CGFloat left = half + kEdge;
+  CGFloat right = self.superview.bounds.size.width - half - kEdge;
+  CGPoint target = self.center;
+  target.x = (target.x < self.superview.bounds.size.width / 2) ? left : right;
+  [UIView animateWithDuration:0.20 delay:0 options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction animations:^{
+    self.center = target;
+  } completion:^(BOOL finished) {
+    [self savePosition];
+  }];
 }
 
 - (void)setSpeedValue:(CGFloat)value {
