@@ -65,14 +65,16 @@ static void my_sendEvent(UIWindow *self, SEL _cmd, UIEvent *event) {
         CGPoint nowP = [touch locationInView:nil];
         CGPoint prevP = [touch previousLocationInView:nil];
         CGFloat dx = nowP.x - prevP.x, dy = nowP.y - prevP.y;
-        if ([trackedDragTouches containsObject:touch] || dx * dx + dy * dy >= 4.0) {
+        if (![NSUserDefaults.standardUserDefaults boolForKey:@"LuckySpeeder.disableGestureProtection"] &&
+            ([trackedDragTouches containsObject:touch] || dx * dx + dy * dy >= 4.0)) {
           [trackedDragTouches addObject:touch];
           set_input_pause();
         }
       } else if (touch.phase == UITouchPhaseEnded ||
                  touch.phase == UITouchPhaseCancelled) {
         if ([trackedDragTouches containsObject:touch]) {
-          set_input_pause(); // brief 1x grace period for the release/fling
+          if (![NSUserDefaults.standardUserDefaults boolForKey:@"LuckySpeeder.disableGestureProtection"])
+            set_input_pause(); // brief 1x grace period for the release/fling
           [trackedDragTouches removeObject:touch];
         }
       }
