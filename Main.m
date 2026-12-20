@@ -67,17 +67,60 @@ static void my_sendEvent(UIWindow *self, SEL _cmd, UIEvent *event) {
   original_sendEvent(self, _cmd, event);
 }
 
-static void swizzleMethod(Class class, SEL originalSelector, IMP swizzledImplementation, IMP *originalImplementation) {
-  Method originalMethod = class_getInstanceMethod(class, originalSelector);
-  *originalImplementation = method_getImplementation(originalMethod);
+static BOOL swizzleMethod(Class targetClass, SEL originalSelector,
+                          IMP swizzledImplementation,
+                          IMP *originalImplementation) {
+  if (!targetClass || !originalSelector || !swizzledImplementation ||
+      !originalImplementation) {
+    return NO;
+  }
+
+  Method originalMethod = class_getInstanceMethod(targetClass, originalSelector);
+  if (!originalMethod) {
+    return NO;
+  }
+
+  IMP original = method_getImplementation(originalMethod);
+  if (!original) {
+    return NO;
+  }
+
+  *originalImplementation = (void *)original;
   method_setImplementation(originalMethod, swizzledImplementation);
+  return YES;
 }
 
 static void injectLuckySpeederView(void) {
-  Class windowClass = [UIWindow class];
-  swizzleMethod(windowClass, @selector(bringSubviewToFront:), (IMP)my_bringSubviewToFront, (IMP *)&original_bringSubviewToFront);
-  swizzleMethod(windowClass, @selector(addSubview:), (IMP)my_addSubview, (IMP *)&original_addSubview);
-  swizzleMethod(windowClass, @selector(sendEvent:), (IMP)my_sendEvent, (IMP *)&original_sendEvent);
+  if (!UIApp) return;
+
+  static dispatch_once_t swizzleOnce;
+  static BOOL swizzleSucceeded = NO;
+  dispatch_once(&swizzleOnce, ^{
+    Class windowClass = [UIWindow class];
+    // Preflight all selectors before changing any implementation.
+    BOOL selectorsAvailable =
+        class_getInstanceMethod(windowClass, @selector(bringSubviewToFront:)) &&
+        class_getInstanceMethod(windowClass, @selector(addSubview:)) &&
+        class_getInstanceMethod(windowClass, @selector(sendEvent:));
+
+    if (selectorsAvailable) {
+      BOOL a = swizzleMethod(windowClass, @selector(bringSubviewToFront:),
+                             (IMP)my_bringSubviewToFront,
+                             (IMP *)&original_bringSubviewToFront);
+      BOOL b = swizzleMethod(windowClass, @selector(addSubview:),
+                             (IMP)my_addSubview,
+                             (IMP *)&original_addSubview);
+      BOOL c = swizzleMethod(windowClass, @selector(sendEvent:),
+                             (IMP)my_sendEvent,
+                             (IMP *)&original_sendEvent);
+      swizzleSucceeded = a && b && c;
+    }
+  });
+
+  if (!swizzleSucceeded) {
+    NSLog(@"[LuckySpeeder] UIWindow method setup failed; overlay not installed.");
+    return;
+  }
 
   UIWindow *keyWindow = nil;
   for (UIScene *scene in UIApp.connectedScenes) {
@@ -93,6 +136,10 @@ static void injectLuckySpeederView(void) {
     if (keyWindow)
       break;
   }
+
+  // A scene may not have an active key window yet. Do not consume the
+  // one-time view initialization in that state; a later activation can retry.
+  if (!keyWindow) return;
 
   static dispatch_once_t onceToken;
   dispatch_once(&onceToken, ^{
