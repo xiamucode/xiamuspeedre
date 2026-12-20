@@ -384,7 +384,7 @@ static const CGFloat kEdge = 5.0;
   longPress.minimumPressDuration = 0.38;
   longPress.cancelsTouchesInView = YES;
   longPress.allowableMovement = 12;
-  longPress.view.tag = direction < 0 ? -1 : 1;
+  button.tag = direction < 0 ? -1 : 1;
   [button addGestureRecognizer:longPress];
 }
 
@@ -429,6 +429,9 @@ static const CGFloat kEdge = 5.0;
   NSError *error = nil;
   if ([[SpeedController sharedController] setSpeed:1.0 error:&error]) {
     self.temporarilyPausedForBackground = YES;
+    [self refreshUI];
+  } else {
+    NSLog(@"[LuckySpeeder] Background speed pause failed: %@", error.localizedDescription);
   }
 }
 
@@ -440,6 +443,7 @@ static const CGFloat kEdge = 5.0;
   } else {
     NSLog(@"[LuckySpeeder] Foreground speed restore failed: %@", error.localizedDescription);
   }
+  [self refreshUI];
 }
 
 - (UIViewController *)presentingController {
