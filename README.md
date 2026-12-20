@@ -9,9 +9,9 @@ Hacking Applications: A Universal Game Speed Controller — **Spade mode only (g
 
 This fork keeps only the Spade (♠) mode: it hooks `gettimeofday` and rescales the returned time. The other four modes (Heart/Club/Diamond/Star) and their dependencies (SpriteKit hook, hwbp clock_gettime hook, Unity il2cpp timeScale hook) have been removed, along with the new dark frosted-glass floating UI.
 
-Click Forward, Backward to adjust the speed.
+Tap the floating bubble to open the control panel. The panel starts centered on screen; after you move it, its position is saved and restored next time.
 
-Use the preset chips or the +/- buttons to adjust speed. Custom numeric entry is planned for a later UI update.
+Use the preset chips or the larger +/- buttons to adjust speed. Below 1×, button adjustments use 0.1× steps. The reset button returns the multiplier to 1×. Custom numeric entry is also supported.
 
 Click Play, Pause to start or stop the speed change.
 
@@ -89,7 +89,7 @@ clang -shared \
     -fvisibility=hidden \
     -Wl,-x \
     -fuse-ld=lld \
-    fishhook.c LuckySpeeder.c LuckySpeederView.m Main.m \
+    fishhook.c LuckySpeeder.c LuckySpeederWrap.m SpeedController.m LuckySpeederView.m Main.m \
     -framework Foundation \
     -framework UIKit \
     -framework CoreGraphics \

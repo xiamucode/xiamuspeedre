@@ -35,7 +35,8 @@ static LuckySpeederView *luckyspeederview;
 static void (*original_bringSubviewToFront)(UIWindow *self, SEL _cmd, UIView *view) = NULL;
 static void (*original_addSubview)(UIWindow *self, SEL _cmd, UIView *view) = NULL;
 static void (*original_sendEvent)(UIWindow *self, SEL _cmd, UIEvent *event) = NULL;
-static NSHashTable<UITouch *> *trackedDragTouches;
+static NSMapTable<UITouch *, NSValue *> *trackedTouchStartPoints;
+static NSHashTable<UITouch *> *activeDragTouches;
 
 static void my_bringSubviewToFront(UIWindow *self, SEL _cmd, UIView *view) {
   original_bringSubviewToFront(self, _cmd, view);
@@ -56,27 +57,33 @@ static void my_sendEvent(UIWindow *self, SEL _cmd, UIEvent *event) {
   if (event.type == UIEventTypeTouches) {
     static dispatch_once_t touchSetOnce;
     dispatch_once(&touchSetOnce, ^{
-      trackedDragTouches = [NSHashTable hashTableWithOptions:NSPointerFunctionsStrongMemory |
-                                                              NSPointerFunctionsObjectPointerPersonality];
+      trackedTouchStartPoints = [NSMapTable strongToStrongObjectsMapTable];
+      activeDragTouches = [NSHashTable hashTableWithOptions:NSPointerFunctionsStrongMemory |
+                                                           NSPointerFunctionsObjectPointerPersonality];
     });
 
     for (UITouch *touch in event.allTouches) {
-      if (touch.phase == UITouchPhaseMoved) {
-        CGPoint nowP = [touch locationInView:nil];
-        CGPoint prevP = [touch previousLocationInView:nil];
-        CGFloat dx = nowP.x - prevP.x, dy = nowP.y - prevP.y;
-        if (![NSUserDefaults.standardUserDefaults boolForKey:@"LuckySpeeder.disableGestureProtection"] &&
-            ([trackedDragTouches containsObject:touch] || dx * dx + dy * dy >= 4.0)) {
-          [trackedDragTouches addObject:touch];
-          set_input_pause();
+      if (touch.phase == UITouchPhaseBegan) {
+        [trackedTouchStartPoints setObject:[NSValue valueWithCGPoint:[touch locationInView:nil]] forKey:touch];
+      } else if (touch.phase == UITouchPhaseMoved) {
+        NSValue *startValue = [trackedTouchStartPoints objectForKey:touch];
+        if (startValue &&
+            ![NSUserDefaults.standardUserDefaults boolForKey:@"LuckySpeeder.disableGestureProtection"]) {
+          CGPoint start = startValue.CGPointValue;
+          CGPoint now = [touch locationInView:nil];
+          CGFloat dx = now.x - start.x, dy = now.y - start.y;
+          if (dx * dx + dy * dy >= 4.0) {
+            [activeDragTouches addObject:touch];
+            set_input_pause();
+          }
         }
       } else if (touch.phase == UITouchPhaseEnded ||
                  touch.phase == UITouchPhaseCancelled) {
-        if ([trackedDragTouches containsObject:touch]) {
-          if (![NSUserDefaults.standardUserDefaults boolForKey:@"LuckySpeeder.disableGestureProtection"])
-            set_input_pause(); // brief 1x grace period for the release/fling
-          [trackedDragTouches removeObject:touch];
-        }
+        if ([activeDragTouches containsObject:touch] &&
+            ![NSUserDefaults.standardUserDefaults boolForKey:@"LuckySpeeder.disableGestureProtection"])
+          set_input_pause(); // brief 1x grace period for the release/fling
+        [activeDragTouches removeObject:touch];
+        [trackedTouchStartPoints removeObjectForKey:touch];
       }
     }
   }
@@ -123,13 +130,24 @@ static void injectLuckySpeederView(void) {
       BOOL a = swizzleMethod(windowClass, @selector(bringSubviewToFront:),
                              (IMP)my_bringSubviewToFront,
                              (IMP *)&original_bringSubviewToFront);
-      BOOL b = swizzleMethod(windowClass, @selector(addSubview:),
+      BOOL b = a && swizzleMethod(windowClass, @selector(addSubview:),
                              (IMP)my_addSubview,
                              (IMP *)&original_addSubview);
-      BOOL c = swizzleMethod(windowClass, @selector(sendEvent:),
+      BOOL c = b && swizzleMethod(windowClass, @selector(sendEvent:),
                              (IMP)my_sendEvent,
                              (IMP *)&original_sendEvent);
       swizzleSucceeded = a && b && c;
+      if (!swizzleSucceeded) {
+        if (c && original_sendEvent)
+          method_setImplementation(class_getInstanceMethod(windowClass, @selector(sendEvent:)), (IMP)original_sendEvent);
+        if (b && original_addSubview)
+          method_setImplementation(class_getInstanceMethod(windowClass, @selector(addSubview:)), (IMP)original_addSubview);
+        if (a && original_bringSubviewToFront)
+          method_setImplementation(class_getInstanceMethod(windowClass, @selector(bringSubviewToFront:)), (IMP)original_bringSubviewToFront);
+        original_bringSubviewToFront = NULL;
+        original_addSubview = NULL;
+        original_sendEvent = NULL;
+      }
     }
   });
 
@@ -168,9 +186,22 @@ static void injectLuckySpeederView(void) {
   }
 }
 
+static id activeObserver;
+
 static void UIApplicationDidFinishLaunching(CFNotificationCenterRef center, void *observer, CFStringRef name, const void *object, CFDictionaryRef userInfo) {
-  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 1 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-    injectLuckySpeederView();
+  dispatch_async(dispatch_get_main_queue(), ^{
+    if (!activeObserver) {
+      activeObserver = [[NSNotificationCenter defaultCenter]
+          addObserverForName:UIApplicationDidBecomeActiveNotification
+                      object:nil
+                       queue:[NSOperationQueue mainQueue]
+                  usingBlock:^(NSNotification *notification) {
+        injectLuckySpeederView();
+      }];
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 1 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+      injectLuckySpeederView();
+    });
   });
 }
 

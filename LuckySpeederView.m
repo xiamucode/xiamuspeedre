@@ -30,6 +30,8 @@ static const CGFloat kEdge = 5.0;
 @property(nonatomic, assign) BOOL running;
 @property(nonatomic, assign) CGFloat speed;
 @property(nonatomic, assign) CGPoint dragStartCenter;
+@property(nonatomic, assign) CGPoint bubbleCenterBeforeExpand;
+@property(nonatomic, assign) BOOL hasBubbleCenterBeforeExpand;
 @property(nonatomic, assign) BOOL restoredSavedPosition;
 @property(nonatomic, assign) BOOL isApplyingSavedPosition;
 @property(nonatomic, strong) UIView *bubble;
@@ -41,6 +43,7 @@ static const CGFloat kEdge = 5.0;
 @property(nonatomic, strong) NSMutableArray<UIButton *> *chips;
 @property(nonatomic, strong) UIButton *minusButton;
 @property(nonatomic, strong) UIButton *plusButton;
+@property(nonatomic, strong) UIButton *resetButton;
 @property(nonatomic, strong) UIButton *playButton;
 @property(nonatomic, strong) UILabel *valueLabel;
 @property(nonatomic, strong) UIButton *customButton;
@@ -58,7 +61,7 @@ static const CGFloat kEdge = 5.0;
 }
 
 - (LuckySpeederView *)initWithSize:(CGSize)size {
-  self = [super initWithFrame:CGRectMake(MAX(8, size.width - kBubbleD - 24), size.height * 0.30, kBubbleD, kBubbleD)];
+  self = [super initWithFrame:CGRectMake((size.width - kBubbleD) / 2.0, (size.height - kBubbleD) / 2.0, kBubbleD, kBubbleD)];
   if (!self) return nil;
   self.backgroundColor = UIColor.clearColor;
   NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
@@ -127,11 +130,16 @@ static const CGFloat kEdge = 5.0;
   self.titleLabel.text = @"LUCKY SPEEDER";
   self.titleLabel.font = [UIFont systemFontOfSize:9 weight:UIFontWeightBold];
   self.titleLabel.textColor = [UIColor colorWithWhite:1 alpha:0.68];
-  self.titleLabel.userInteractionEnabled = YES;
-  UIPanGestureRecognizer *cardPan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handleCardPan:)];
-  cardPan.cancelsTouchesInView = NO;
-  [self.titleLabel addGestureRecognizer:cardPan];
+  self.titleLabel.userInteractionEnabled = NO;
   [host addSubview:self.titleLabel];
+
+  // Attach the pan recognizer to the card itself so the entire panel can be
+  // dragged, including its empty areas. A recognized drag cancels control
+  // touches; ordinary taps still reach the buttons.
+  UIPanGestureRecognizer *cardPan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handleCardPan:)];
+  cardPan.cancelsTouchesInView = YES;
+  cardPan.delaysTouchesBegan = NO;
+  [self.card addGestureRecognizer:cardPan];
 
   self.statusLabel = [[UILabel alloc] init];
   self.statusLabel.font = [UIFont systemFontOfSize:8 weight:UIFontWeightMedium];
@@ -157,17 +165,22 @@ static const CGFloat kEdge = 5.0;
     [host addSubview:chip];
   }
 
-  self.minusButton = [self circleButton:@"minus" diameter:27];
+  self.minusButton = [self circleButton:@"minus" diameter:36];
   [self.minusButton addTarget:self action:@selector(minusTapped) forControlEvents:UIControlEventTouchUpInside];
   [self addRepeatGestureToButton:self.minusButton direction:-1];
   [self addPressFeedbackToControl:self.minusButton];
   [host addSubview:self.minusButton];
 
-  self.plusButton = [self circleButton:@"plus" diameter:27];
+  self.plusButton = [self circleButton:@"plus" diameter:36];
   [self.plusButton addTarget:self action:@selector(plusTapped) forControlEvents:UIControlEventTouchUpInside];
   [self addRepeatGestureToButton:self.plusButton direction:1];
   [self addPressFeedbackToControl:self.plusButton];
   [host addSubview:self.plusButton];
+
+  self.resetButton = [self circleButton:@"arrow.counterclockwise" diameter:30];
+  [self.resetButton addTarget:self action:@selector(resetTapped) forControlEvents:UIControlEventTouchUpInside];
+  [self addPressFeedbackToControl:self.resetButton];
+  [host addSubview:self.resetButton];
 
   self.playButton = [self circleButton:@"play.fill" diameter:32];
   [self.playButton addTarget:self action:@selector(playTapped) forControlEvents:UIControlEventTouchUpInside];
@@ -210,10 +223,11 @@ static const CGFloat kEdge = 5.0;
     self.chips[i].frame = CGRectMake(pad + i * (chipW + gap), 27, chipW, 22);
   }
 
-  self.minusButton.frame = CGRectMake(pad + 1, 57, 27, 27);
-  self.plusButton.frame = CGRectMake(pad + 33, 57, 27, 27);
+  self.minusButton.frame = CGRectMake(pad, 53, 36, 36);
+  self.plusButton.frame = CGRectMake(pad + 40, 53, 36, 36);
+  self.resetButton.frame = CGRectMake(pad + 80, 56, 30, 30);
   self.playButton.frame = CGRectMake(w - pad - 32, 54, 32, 32);
-  self.valueLabel.frame = CGRectMake(68, 53, w - 68 - 49, 34);
+  self.valueLabel.frame = CGRectMake(124, 53, w - 124 - 49, 34);
   self.customButton.frame = CGRectMake(pad, 94, w - pad * 2, 27);
   self.gestureProtectionButton.frame = CGRectMake(pad, 124, w - pad * 2, 22);
 }
@@ -247,8 +261,12 @@ static const CGFloat kEdge = 5.0;
     self.center = CGPointMake(x * self.superview.bounds.size.width, y * self.superview.bounds.size.height);
     [self clampToVisibleArea];
     self.isApplyingSavedPosition = NO;
+    [self snapBubbleToNearestEdge];
   } else {
+    CGFloat y = self.superview.bounds.size.height * 0.30;
+    self.center = CGPointMake(self.superview.bounds.size.width - kBubbleD / 2.0 - kEdge, y);
     [self clampToVisibleArea];
+    [self snapBubbleToNearestEdge];
   }
 }
 
@@ -260,38 +278,62 @@ static const CGFloat kEdge = 5.0;
   [NSUserDefaults.standardUserDefaults setDouble:self.center.y / size.height forKey:@"LuckySpeeder.positionY"];
 }
 
+- (void)saveCardPosition {
+  if (!self.superview || !self.expanded) return;
+  CGSize size = self.superview.bounds.size;
+  if (size.width <= 0 || size.height <= 0) return;
+  [NSUserDefaults.standardUserDefaults setDouble:self.center.x / size.width forKey:@"LuckySpeeder.cardPositionX"];
+  [NSUserDefaults.standardUserDefaults setDouble:self.center.y / size.height forKey:@"LuckySpeeder.cardPositionY"];
+}
+
 - (void)expand {
   if (self.expanded) return;
+  self.bubbleCenterBeforeExpand = self.center;
+  self.hasBubbleCenterBeforeExpand = YES;
   self.expanded = YES;
   [self layoutCard];
   self.card.hidden = NO;
   self.card.alpha = 0;
   self.card.frame = CGRectMake(0, 0, kBubbleD, kBubbleD);
   self.bubble.hidden = YES;
+
+  NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+  if ([defaults objectForKey:@"LuckySpeeder.cardPositionX"] && [defaults objectForKey:@"LuckySpeeder.cardPositionY"]) {
+    self.center = CGPointMake([defaults doubleForKey:@"LuckySpeeder.cardPositionX"] * self.superview.bounds.size.width,
+                              [defaults doubleForKey:@"LuckySpeeder.cardPositionY"] * self.superview.bounds.size.height);
+  } else {
+    self.center = CGPointMake(self.superview.bounds.size.width / 2.0, self.superview.bounds.size.height / 2.0);
+  }
+
   [UIView animateWithDuration:0.24 delay:0 usingSpringWithDamping:0.88 initialSpringVelocity:0.4 options:UIViewAnimationOptionAllowUserInteraction animations:^{
     self.bounds = CGRectMake(0, 0, kCardW, kCardH);
     self.card.frame = self.bounds;
     self.card.alpha = 1;
+    [self clampToVisibleArea];
   } completion:^(BOOL finished) {
     [self clampToVisibleArea];
-    [self savePosition];
+    [self saveCardPosition];
   }];
 }
 
 - (void)collapse {
   if (!self.expanded) return;
+  [self saveCardPosition];
   self.expanded = NO;
   self.bubble.hidden = NO;
   self.bubble.alpha = 0;
+  CGPoint restoreCenter = self.hasBubbleCenterBeforeExpand ? self.bubbleCenterBeforeExpand : self.center;
   [UIView animateWithDuration:0.20 animations:^{
     self.bounds = CGRectMake(0, 0, kBubbleD, kBubbleD);
+    self.center = restoreCenter;
     self.card.frame = self.bounds;
     self.card.alpha = 0;
     self.bubble.frame = self.bounds;
     self.bubble.alpha = 1;
   } completion:^(BOOL finished) {
     self.card.hidden = YES;
-    [self snapBubbleToNearestEdge];
+    self.hasBubbleCenterBeforeExpand = NO;
+    [self savePosition];
   }];
 }
 
@@ -322,8 +364,11 @@ static const CGFloat kEdge = 5.0;
   self.center = c;
   if (gesture.state == UIGestureRecognizerStateEnded ||
       gesture.state == UIGestureRecognizerStateCancelled) {
-    if (snap) [self snapBubbleToNearestEdge];
-    [self savePosition];
+    if (snap) {
+      [self snapBubbleToNearestEdge];
+    } else {
+      [self saveCardPosition];
+    }
   }
 }
 
@@ -351,7 +396,11 @@ static const CGFloat kEdge = 5.0;
 
 - (void)setSpeedValue:(CGFloat)value {
   value = MAX(0.1, MIN(999.0, value));
+  if (fabs(value - self.speed) < 0.0001) return;
   self.speed = value;
+  UISelectionFeedbackGenerator *haptic = [[UISelectionFeedbackGenerator alloc] init];
+  [haptic prepare];
+  [haptic selectionChanged];
   [NSUserDefaults.standardUserDefaults setDouble:value forKey:@"LuckySpeeder.savedSpeed"];
   if (self.running) {
     NSError *error = nil;
@@ -366,15 +415,17 @@ static const CGFloat kEdge = 5.0;
   [self setSpeedValue:LSPresets()[sender.tag].doubleValue];
 }
 
-- (void)minusTapped { [self setSpeedValue:self.speed - 1.0]; }
-- (void)plusTapped { [self setSpeedValue:self.speed + 1.0]; }
+- (CGFloat)tapAdjustmentStep { return self.speed <= 1.0 ? 0.1 : 1.0; }
+- (void)minusTapped { [self setSpeedValue:self.speed - [self tapAdjustmentStep]]; }
+- (void)plusTapped { [self setSpeedValue:self.speed + [self tapAdjustmentStep]]; }
+- (void)resetTapped { [self setSpeedValue:1.0]; }
 
 - (void)addRepeatGestureToButton:(UIButton *)button direction:(CGFloat)direction {
   UILongPressGestureRecognizer *longPress = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(handleRepeatPress:)];
   longPress.minimumPressDuration = 0.38;
-  longPress.cancelsTouchesInView = NO;
+  longPress.cancelsTouchesInView = YES;
   longPress.allowableMovement = 12;
-  longPress.view.tag = direction < 0 ? -1 : 1;
+  button.tag = direction < 0 ? -1 : 1;
   [button addGestureRecognizer:longPress];
 }
 
@@ -394,7 +445,7 @@ static const CGFloat kEdge = 5.0;
 }
 
 - (void)repeatSpeedStep {
-  CGFloat step = (self.speed >= 100.0) ? 10.0 : ((self.speed >= 10.0) ? 2.0 : 0.5);
+  CGFloat step = (self.speed <= 1.0) ? 0.1 : ((self.speed >= 100.0) ? 10.0 : ((self.speed >= 10.0) ? 2.0 : 0.5));
   [self setSpeedValue:self.speed + self.repeatDirection * step];
 }
 
@@ -419,14 +470,21 @@ static const CGFloat kEdge = 5.0;
   NSError *error = nil;
   if ([[SpeedController sharedController] setSpeed:1.0 error:&error]) {
     self.temporarilyPausedForBackground = YES;
+    [self refreshUI];
+  } else {
+    NSLog(@"[LuckySpeeder] Background speed pause failed: %@", error.localizedDescription);
   }
 }
 
 - (void)appWillEnterForeground {
   if (!self.running || !self.temporarilyPausedForBackground) return;
   NSError *error = nil;
-  [[SpeedController sharedController] setSpeed:self.speed error:&error];
-  self.temporarilyPausedForBackground = NO;
+  if ([[SpeedController sharedController] setSpeed:self.speed error:&error]) {
+    self.temporarilyPausedForBackground = NO;
+  } else {
+    NSLog(@"[LuckySpeeder] Foreground speed restore failed: %@", error.localizedDescription);
+  }
+  [self refreshUI];
 }
 
 - (UIViewController *)presentingController {
@@ -475,6 +533,7 @@ static const CGFloat kEdge = 5.0;
   if (self.running) {
     [[SpeedController sharedController] stop];
     self.running = NO;
+    self.temporarilyPausedForBackground = NO;
     UIImpactFeedbackGenerator *haptic = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
     [haptic prepare]; [haptic impactOccurred];
   } else {
