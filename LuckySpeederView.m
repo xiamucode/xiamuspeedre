@@ -382,7 +382,8 @@ static const CGFloat kEdge = 5.0;
   if (gesture.state == UIGestureRecognizerStateBegan) {
     self.repeatDirection = gesture.view.tag;
     [self.repeatTimer invalidate];
-    self.repeatTimer = [NSTimer scheduledTimerWithTimeInterval:0.10 target:self selector:@selector(repeatSpeedStep) userInfo:nil repeats:YES];
+    self.repeatTimer = [NSTimer timerWithTimeInterval:0.10 target:self selector:@selector(repeatSpeedStep) userInfo:nil repeats:YES];
+    [[NSRunLoop mainRunLoop] addTimer:self.repeatTimer forMode:NSRunLoopCommonModes];
     [self repeatSpeedStep];
   } else if (gesture.state == UIGestureRecognizerStateEnded ||
              gesture.state == UIGestureRecognizerStateCancelled ||
