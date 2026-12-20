@@ -35,6 +35,7 @@ static LuckySpeederView *luckyspeederview;
 static void (*original_bringSubviewToFront)(UIWindow *self, SEL _cmd, UIView *view) = NULL;
 static void (*original_addSubview)(UIWindow *self, SEL _cmd, UIView *view) = NULL;
 static void (*original_sendEvent)(UIWindow *self, SEL _cmd, UIEvent *event) = NULL;
+static NSHashTable<UITouch *> *trackedDragTouches;
 
 static void my_bringSubviewToFront(UIWindow *self, SEL _cmd, UIView *view) {
   original_bringSubviewToFront(self, _cmd, view);
@@ -53,16 +54,27 @@ static void my_addSubview(UIWindow *self, SEL _cmd, UIView *view) {
 // page turning / flick scrolling dies at high multipliers.
 static void my_sendEvent(UIWindow *self, SEL _cmd, UIEvent *event) {
   if (event.type == UIEventTypeTouches) {
+    static dispatch_once_t touchSetOnce;
+    dispatch_once(&touchSetOnce, ^{
+      trackedDragTouches = [NSHashTable hashTableWithOptions:NSPointerFunctionsStrongMemory |
+                                                              NSPointerFunctionsObjectPointerPersonality];
+    });
+
     for (UITouch *touch in event.allTouches) {
-      if (touch.phase == UITouchPhaseBegan ||
-          touch.phase == UITouchPhaseMoved ||
-          touch.phase == UITouchPhaseEnded ||
-          touch.phase == UITouchPhaseCancelled) {
-        // Keep the game clock at 1x from the beginning of a gesture through
-        // a short post-release grace period so swipe velocity and page flings
-        // use real time rather than the accelerated game clock.
-        set_input_pause();
-        break;
+      if (touch.phase == UITouchPhaseMoved) {
+        CGPoint nowP = [touch locationInView:nil];
+        CGPoint prevP = [touch previousLocationInView:nil];
+        CGFloat dx = nowP.x - prevP.x, dy = nowP.y - prevP.y;
+        if ([trackedDragTouches containsObject:touch] || dx * dx + dy * dy >= 4.0) {
+          [trackedDragTouches addObject:touch];
+          set_input_pause();
+        }
+      } else if (touch.phase == UITouchPhaseEnded ||
+                 touch.phase == UITouchPhaseCancelled) {
+        if ([trackedDragTouches containsObject:touch]) {
+          set_input_pause(); // brief 1x grace period for the release/fling
+          [trackedDragTouches removeObject:touch];
+        }
       }
     }
   }
