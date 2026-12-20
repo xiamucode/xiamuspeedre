@@ -30,6 +30,8 @@ static const CGFloat kEdge = 5.0;
 @property(nonatomic, assign) BOOL running;
 @property(nonatomic, assign) CGFloat speed;
 @property(nonatomic, assign) CGPoint dragStartCenter;
+@property(nonatomic, assign) CGPoint bubbleCenterBeforeExpand;
+@property(nonatomic, assign) BOOL hasBubbleCenterBeforeExpand;
 @property(nonatomic, assign) BOOL restoredSavedPosition;
 @property(nonatomic, assign) BOOL isApplyingSavedPosition;
 @property(nonatomic, strong) UIView *bubble;
@@ -255,8 +257,10 @@ static const CGFloat kEdge = 5.0;
     [self clampToVisibleArea];
     self.isApplyingSavedPosition = NO;
   } else {
-    self.center = CGPointMake(self.superview.bounds.size.width / 2.0, self.superview.bounds.size.height / 2.0);
+    CGFloat y = self.superview.bounds.size.height * 0.30;
+    self.center = CGPointMake(self.superview.bounds.size.width - kBubbleD / 2.0 - kEdge, y);
     [self clampToVisibleArea];
+    [self snapBubbleToNearestEdge];
   }
 }
 
@@ -268,37 +272,61 @@ static const CGFloat kEdge = 5.0;
   [NSUserDefaults.standardUserDefaults setDouble:self.center.y / size.height forKey:@"LuckySpeeder.positionY"];
 }
 
+- (void)saveCardPosition {
+  if (!self.superview || !self.expanded) return;
+  CGSize size = self.superview.bounds.size;
+  if (size.width <= 0 || size.height <= 0) return;
+  [NSUserDefaults.standardUserDefaults setDouble:self.center.x / size.width forKey:@"LuckySpeeder.cardPositionX"];
+  [NSUserDefaults.standardUserDefaults setDouble:self.center.y / size.height forKey:@"LuckySpeeder.cardPositionY"];
+}
+
 - (void)expand {
   if (self.expanded) return;
+  self.bubbleCenterBeforeExpand = self.center;
+  self.hasBubbleCenterBeforeExpand = YES;
   self.expanded = YES;
   [self layoutCard];
   self.card.hidden = NO;
   self.card.alpha = 0;
   self.card.frame = CGRectMake(0, 0, kBubbleD, kBubbleD);
   self.bubble.hidden = YES;
+
+  NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+  if ([defaults objectForKey:@"LuckySpeeder.cardPositionX"] && [defaults objectForKey:@"LuckySpeeder.cardPositionY"]) {
+    self.center = CGPointMake([defaults doubleForKey:@"LuckySpeeder.cardPositionX"] * self.superview.bounds.size.width,
+                              [defaults doubleForKey:@"LuckySpeeder.cardPositionY"] * self.superview.bounds.size.height);
+  } else {
+    self.center = CGPointMake(self.superview.bounds.size.width / 2.0, self.superview.bounds.size.height / 2.0);
+  }
+
   [UIView animateWithDuration:0.24 delay:0 usingSpringWithDamping:0.88 initialSpringVelocity:0.4 options:UIViewAnimationOptionAllowUserInteraction animations:^{
     self.bounds = CGRectMake(0, 0, kCardW, kCardH);
     self.card.frame = self.bounds;
     self.card.alpha = 1;
+    [self clampToVisibleArea];
   } completion:^(BOOL finished) {
     [self clampToVisibleArea];
-    [self savePosition];
+    [self saveCardPosition];
   }];
 }
 
 - (void)collapse {
   if (!self.expanded) return;
+  [self saveCardPosition];
   self.expanded = NO;
   self.bubble.hidden = NO;
   self.bubble.alpha = 0;
+  CGPoint restoreCenter = self.hasBubbleCenterBeforeExpand ? self.bubbleCenterBeforeExpand : self.center;
   [UIView animateWithDuration:0.20 animations:^{
     self.bounds = CGRectMake(0, 0, kBubbleD, kBubbleD);
+    self.center = restoreCenter;
     self.card.frame = self.bounds;
     self.card.alpha = 0;
     self.bubble.frame = self.bounds;
     self.bubble.alpha = 1;
   } completion:^(BOOL finished) {
     self.card.hidden = YES;
+    self.hasBubbleCenterBeforeExpand = NO;
     [self savePosition];
   }];
 }
@@ -330,8 +358,11 @@ static const CGFloat kEdge = 5.0;
   self.center = c;
   if (gesture.state == UIGestureRecognizerStateEnded ||
       gesture.state == UIGestureRecognizerStateCancelled) {
-    if (snap) [self snapBubbleToNearestEdge];
-    [self savePosition];
+    if (snap) {
+      [self snapBubbleToNearestEdge];
+    } else {
+      [self saveCardPosition];
+    }
   }
 }
 
@@ -359,7 +390,11 @@ static const CGFloat kEdge = 5.0;
 
 - (void)setSpeedValue:(CGFloat)value {
   value = MAX(0.1, MIN(999.0, value));
+  if (fabs(value - self.speed) < 0.0001) return;
   self.speed = value;
+  UISelectionFeedbackGenerator *haptic = [[UISelectionFeedbackGenerator alloc] init];
+  [haptic prepare];
+  [haptic selectionChanged];
   [NSUserDefaults.standardUserDefaults setDouble:value forKey:@"LuckySpeeder.savedSpeed"];
   if (self.running) {
     NSError *error = nil;
