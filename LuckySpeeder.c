@@ -63,15 +63,19 @@ static int my_gettimeofday(struct timeval *tv, struct timezone *tz) {
       if (delta > 10 * USec_Scale) delta = 10 * USec_Scale; // guard against stalls
 
       double target = gettimeofday_speed;
-      if (gettimeofday_pause_until_us && now_us <= gettimeofday_pause_until_us) {
+      BOOL inputGraceActive = gettimeofday_pause_until_us && now_us <= gettimeofday_pause_until_us;
+      if (inputGraceActive) {
         target = 1.0;
+        // Do not leave residual accelerated time while a finger is moving.
+        // A gradual ramp-down would still distort UIKit/game swipe velocity.
+        gettimeofday_cur_speed = 1.0;
+      } else {
+        // Restore the selected multiplier gradually after the gesture settles,
+        // avoiding a sudden jump in animation and fling timing.
+        double seconds = (double)delta / 1000000.0;
+        double tau = (target < gettimeofday_cur_speed) ? 0.012 : 0.300;
+        gettimeofday_cur_speed += (target - gettimeofday_cur_speed) * (1.0 - exp(-seconds / tau));
       }
-
-      // Asymmetric smoothing: slow down near-instantly (keeps swipe velocity
-      // accurate), speed back up over ~250ms (no sudden jump = no flicker).
-      double seconds = (double)delta / 1000000.0;
-      double tau = (target < gettimeofday_cur_speed) ? 0.012 : 0.250;
-      gettimeofday_cur_speed += (target - gettimeofday_cur_speed) * (1.0 - exp(-seconds / tau));
 
       gettimeofday_virtual_us += (int64_t)((double)delta * gettimeofday_cur_speed);
       gettimeofday_real_last_us = now_us;
@@ -107,6 +111,6 @@ void set_input_pause(void) {
   int64_t now_us = (int64_t)tv.tv_sec * USec_Scale + tv.tv_usec;
 
   os_unfair_lock_lock(&gettimeofday_lock);
-  gettimeofday_pause_until_us = now_us + 100 * 1000LL; // 100 ms window
+  gettimeofday_pause_until_us = now_us + 180 * 1000LL; // gesture grace window
   os_unfair_lock_unlock(&gettimeofday_lock);
 }
