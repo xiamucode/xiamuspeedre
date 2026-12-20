@@ -14,7 +14,7 @@
     A10000000000000000000008 /* LuckySpeederView.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = LuckySpeederView.h; sourceTree = "<group>"; };
     A10000000000000000000009 /* LuckySpeederWrap.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = LuckySpeederWrap.h; sourceTree = "<group>"; };
     A1000000000000000000000A /* fishhook.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = fishhook.h; sourceTree = "<group>"; };
-    A100000000000000000000000B /* SpeedController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = SpeedController.h; sourceTree = "<group>"; };
+    A1000000000000000000000B /* SpeedController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = SpeedController.h; sourceTree = "<group>"; };
     A10000000000000000000027 /* LuckySpeederWrap.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = LuckySpeederWrap.m; sourceTree = "<group>"; };
     A1000000000000000000000C /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = System/Library/Frameworks/Foundation.framework; sourceTree = SDKROOT; };
     A1000000000000000000000D /* UIKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UIKit.framework; path = System/Library/Frameworks/UIKit.framework; sourceTree = SDKROOT; };
