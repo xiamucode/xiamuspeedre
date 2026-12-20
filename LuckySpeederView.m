@@ -48,14 +48,14 @@ static const CGFloat kEdge = 5.0;
 @property(nonatomic, strong) NSTimer *repeatTimer;
 @property(nonatomic, assign) CGFloat repeatDirection;
 @property(nonatomic, assign) BOOL temporarilyPausedForBackground;
+@end
+
+@implementation LuckySpeederView
+
 - (void)dealloc {
   [self.repeatTimer invalidate];
   [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
-
-@end
-
-@implementation LuckySpeederView
 
 - (LuckySpeederView *)initWithSize:(CGSize)size {
   self = [super initWithFrame:CGRectMake(MAX(8, size.width - kBubbleD - 24), size.height * 0.30, kBubbleD, kBubbleD)];
