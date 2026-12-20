@@ -279,7 +279,7 @@ static const CGFloat kEdge = 8.0;
     field.clearButtonMode = UITextFieldViewModeWhileEditing;
   }];
   __weak typeof(self) weakSelf = self;
-  [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+  [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:^(UIAlertAction *action) { weakSelf.hidden = NO; }]];
   [alert addAction:[UIAlertAction actionWithTitle:@"应用" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
     NSString *raw = [alert.textFields.firstObject.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
     NSString *normalized = [raw stringByReplacingOccurrencesOfString:@"," withString:@"."];
@@ -288,19 +288,17 @@ static const CGFloat kEdge = 8.0;
     BOOL valid = normalized.length > 0 && [scanner scanDouble:&value] && scanner.isAtEnd && isfinite(value) && value >= 0.1 && value <= 999.0;
     if (!valid) {
       UIAlertController *error = [UIAlertController alertControllerWithTitle:@"倍数无效" message:@"请输入 0.1–999 之间的数字，例如 12.5。" preferredStyle:UIAlertControllerStyleAlert];
-      [error addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
+      [error addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) { weakSelf.hidden = NO; }]];
       [[weakSelf presentingController] presentViewController:error animated:YES completion:nil];
       return;
     }
     [weakSelf setSpeedValue:value];
+    weakSelf.hidden = NO;
   }]];
   self.hidden = YES; // The floating overlay sits above the game modal; hide it while the system alert and keyboard are active.
   [self.presentingController presentViewController:alert animated:YES completion:^{
     [alert.textFields.firstObject becomeFirstResponder];
   }];
-  UIAlertAction *cancelAction = alert.actions.firstObject;
-  UIAlertAction *applyAction = alert.actions.lastObject;
-  (void)cancelAction; (void)applyAction;
 }
 
 - (void)playTapped {
