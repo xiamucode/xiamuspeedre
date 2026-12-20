@@ -54,11 +54,13 @@ static void my_addSubview(UIWindow *self, SEL _cmd, UIView *view) {
 static void my_sendEvent(UIWindow *self, SEL _cmd, UIEvent *event) {
   if (event.type == UIEventTypeTouches) {
     for (UITouch *touch in event.allTouches) {
-      if (touch.phase != UITouchPhaseMoved) continue;
-      CGPoint nowP = [touch locationInView:nil];
-      CGPoint prevP = [touch previousLocationInView:nil];
-      CGFloat dx = nowP.x - prevP.x, dy = nowP.y - prevP.y;
-      if (dx * dx + dy * dy >= 16.0) { // real drag (>=4pt), taps are untouched
+      if (touch.phase == UITouchPhaseBegan ||
+          touch.phase == UITouchPhaseMoved ||
+          touch.phase == UITouchPhaseEnded ||
+          touch.phase == UITouchPhaseCancelled) {
+        // Keep the game clock at 1x from the beginning of a gesture through
+        // a short post-release grace period so swipe velocity and page flings
+        // use real time rather than the accelerated game clock.
         set_input_pause();
         break;
       }
