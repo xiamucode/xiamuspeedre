@@ -20,9 +20,9 @@ static NSArray<NSNumber *> *LSPresets(void) {
   return values;
 }
 
-static const CGFloat kBubbleD = 46.0;
-static const CGFloat kCardW = 284.0;
-static const CGFloat kCardH = 190.0;
+static const CGFloat kBubbleD = 38.0;
+static const CGFloat kCardW = 258.0;
+static const CGFloat kCardH = 170.0;
 static const CGFloat kEdge = 8.0;
 
 @interface LuckySpeederView ()
@@ -86,7 +86,7 @@ static const CGFloat kEdge = 8.0;
   self.bubbleLabel = [[UILabel alloc] initWithFrame:self.bubble.bounds];
   self.bubbleLabel.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
   self.bubbleLabel.textAlignment = NSTextAlignmentCenter;
-  self.bubbleLabel.font = [UIFont monospacedDigitSystemFontOfSize:11 weight:UIFontWeightBold];
+  self.bubbleLabel.font = [UIFont monospacedDigitSystemFontOfSize:9 weight:UIFontWeightBold];
   self.bubbleLabel.textColor = UIColor.whiteColor;
   self.bubbleLabel.adjustsFontSizeToFitWidth = YES;
   [self.bubble addSubview:self.bubbleLabel];
@@ -108,12 +108,12 @@ static const CGFloat kEdge = 8.0;
   UIView *host = self.card.contentView;
   self.titleLabel = [[UILabel alloc] init];
   self.titleLabel.text = @"LUCKY SPEEDER";
-  self.titleLabel.font = [UIFont systemFontOfSize:11 weight:UIFontWeightBold];
+  self.titleLabel.font = [UIFont systemFontOfSize:10 weight:UIFontWeightBold];
   self.titleLabel.textColor = [UIColor colorWithWhite:1 alpha:0.68];
   [host addSubview:self.titleLabel];
 
   self.statusLabel = [[UILabel alloc] init];
-  self.statusLabel.font = [UIFont systemFontOfSize:10 weight:UIFontWeightMedium];
+  self.statusLabel.font = [UIFont systemFontOfSize:9 weight:UIFontWeightMedium];
   self.statusLabel.textAlignment = NSTextAlignmentRight;
   [host addSubview:self.statusLabel];
 
@@ -134,21 +134,21 @@ static const CGFloat kEdge = 8.0;
     [host addSubview:chip];
   }
 
-  self.minusButton = [self circleButton:@"minus" diameter:34];
+  self.minusButton = [self circleButton:@"minus" diameter:30];
   [self.minusButton addTarget:self action:@selector(minusTapped) forControlEvents:UIControlEventTouchUpInside];
   [host addSubview:self.minusButton];
 
-  self.plusButton = [self circleButton:@"plus" diameter:34];
+  self.plusButton = [self circleButton:@"plus" diameter:30];
   [self.plusButton addTarget:self action:@selector(plusTapped) forControlEvents:UIControlEventTouchUpInside];
   [host addSubview:self.plusButton];
 
-  self.playButton = [self circleButton:@"play.fill" diameter:42];
+  self.playButton = [self circleButton:@"play.fill" diameter:38];
   [self.playButton addTarget:self action:@selector(playTapped) forControlEvents:UIControlEventTouchUpInside];
   [host addSubview:self.playButton];
 
   self.valueLabel = [[UILabel alloc] init];
   self.valueLabel.textAlignment = NSTextAlignmentCenter;
-  self.valueLabel.font = [UIFont monospacedDigitSystemFontOfSize:23 weight:UIFontWeightBold];
+  self.valueLabel.font = [UIFont monospacedDigitSystemFontOfSize:20 weight:UIFontWeightBold];
   self.valueLabel.textColor = UIColor.whiteColor;
   self.valueLabel.adjustsFontSizeToFitWidth = YES;
   [host addSubview:self.valueLabel];
@@ -164,21 +164,21 @@ static const CGFloat kEdge = 8.0;
 }
 
 - (void)layoutCard {
-  CGFloat w = kCardW, pad = 14;
-  self.titleLabel.frame = CGRectMake(pad, 12, 130, 18);
-  self.statusLabel.frame = CGRectMake(w - 104, 12, 58, 18);
-  self.collapseButton.frame = CGRectMake(w - pad - 25, 8, 25, 25);
+  CGFloat w = kCardW, pad = 12;
+  self.titleLabel.frame = CGRectMake(pad, 9, 126, 16);
+  self.statusLabel.frame = CGRectMake(w - 91, 9, 48, 16);
+  self.collapseButton.frame = CGRectMake(w - pad - 22, 6, 22, 22);
 
-  CGFloat gap = 6, chipW = (w - pad * 2 - gap * 5) / 6.0;
+  CGFloat gap = 5, chipW = (w - pad * 2 - gap * 5) / 6.0;
   for (NSUInteger i = 0; i < self.chips.count; i++) {
-    self.chips[i].frame = CGRectMake(pad + i * (chipW + gap), 43, chipW, 29);
+    self.chips[i].frame = CGRectMake(pad + i * (chipW + gap), 32, chipW, 25);
   }
 
-  self.minusButton.frame = CGRectMake(pad + 8, 87, 34, 34);
-  self.plusButton.frame = CGRectMake(w - pad - 34 - 8, 87, 34, 34);
-  self.playButton.frame = CGRectMake(w - pad - 42, 83, 42, 42);
-  self.valueLabel.frame = CGRectMake(65, 81, w - 65 - 65, 45);
-  self.customButton.frame = CGRectMake(pad, 139, w - pad * 2, 36);
+  self.minusButton.frame = CGRectMake(pad + 2, 70, 30, 30);
+  self.plusButton.frame = CGRectMake(pad + 38, 70, 30, 30);
+  self.playButton.frame = CGRectMake(w - pad - 38, 66, 38, 38);
+  self.valueLabel.frame = CGRectMake(76, 65, w - 76 - 58, 40);
+  self.customButton.frame = CGRectMake(pad, 119, w - pad * 2, 34);
 }
 
 - (void)expand {
@@ -294,16 +294,28 @@ static const CGFloat kEdge = 8.0;
     }
     [weakSelf setSpeedValue:value];
   }]];
-  [[self presentingController] presentViewController:alert animated:YES completion:nil];
+  self.hidden = YES; // The floating overlay sits above the game modal; hide it while the system alert and keyboard are active.
+  [self.presentingController presentViewController:alert animated:YES completion:^{
+    [alert.textFields.firstObject becomeFirstResponder];
+  }];
+  UIAlertAction *cancelAction = alert.actions.firstObject;
+  UIAlertAction *applyAction = alert.actions.lastObject;
+  (void)cancelAction; (void)applyAction;
 }
 
 - (void)playTapped {
   if (self.running) {
     [[SpeedController sharedController] stop];
     self.running = NO;
+    UIImpactFeedbackGenerator *haptic = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+    [haptic prepare]; [haptic impactOccurred];
   } else {
     NSError *error = nil;
     self.running = [[SpeedController sharedController] startWithSpeed:self.speed error:&error];
+    if (self.running) {
+      UIImpactFeedbackGenerator *haptic = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+      [haptic prepare]; [haptic impactOccurred];
+    }
     if (!self.running && error) {
       UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"启动失败" message:error.localizedDescription preferredStyle:UIAlertControllerStyleAlert];
       [alert addAction:[UIAlertAction actionWithTitle:@"确定" style:UIAlertActionStyleDefault handler:nil]];
@@ -311,6 +323,7 @@ static const CGFloat kEdge = 8.0;
     }
   }
   [self refreshUI];
+  if (self.hidden) self.hidden = NO;
 }
 
 - (NSString *)formattedNumber:(double)value {
