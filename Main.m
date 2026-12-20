@@ -85,7 +85,7 @@ static BOOL swizzleMethod(Class targetClass, SEL originalSelector,
     return NO;
   }
 
-  *originalImplementation = (void *)original;
+  *originalImplementation = original;
   method_setImplementation(originalMethod, swizzledImplementation);
   return YES;
 }
