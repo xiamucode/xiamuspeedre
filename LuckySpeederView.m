@@ -26,8 +26,7 @@ SOFTWARE.
 */
 
 #import "LuckySpeederView.h"
-#import "LuckySpeeder.h"
-#import "LuckySpeederWrap.h"
+#import "SpeedController.h"
 
 static NSArray<NSNumber *> *LSPresets(void) {
   static NSArray<NSNumber *> *presets;
@@ -308,7 +307,7 @@ static const NSTimeInterval kIdleInterval = 8.0;
 
 - (void)chipTapped:(UIButton *)sender {
   self.speed = LSPresets()[sender.tag].doubleValue;
-  if (self.running) updateSpeed(self.speed);
+  if (self.running) [[SpeedController sharedController] setSpeed:self.speed error:nil];
   [self refreshUI];
   [self resetIdleTimer];
 
@@ -325,7 +324,7 @@ static const NSTimeInterval kIdleInterval = 8.0;
   CGFloat v = self.speed - 1.0;
   if (v < 0.1) v = 0.1;
   self.speed = v;
-  if (self.running) updateSpeed(v);
+  if (self.running) [[SpeedController sharedController] setSpeed:v error:nil];
   [self refreshUI];
   [self resetIdleTimer];
 }
@@ -341,12 +340,14 @@ static const NSTimeInterval kIdleInterval = 8.0;
 
 - (void)playTapped {
   if (self.running) {
-    resetHook();
+    [[SpeedController sharedController] stop];
     self.running = NO;
   } else {
-    initHook();
-    updateSpeed(self.speed);
-    self.running = YES;
+    NSError *error = nil;
+    self.running = [[SpeedController sharedController] startWithSpeed:self.speed error:&error];
+    if (!self.running && error) {
+      NSLog(@"[LuckySpeeder] Start failed: %@", error.localizedDescription);
+    }
   }
   [self refreshUI];
   [self resetIdleTimer];
