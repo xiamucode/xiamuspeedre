@@ -35,7 +35,8 @@ static LuckySpeederView *luckyspeederview;
 static void (*original_bringSubviewToFront)(UIWindow *self, SEL _cmd, UIView *view) = NULL;
 static void (*original_addSubview)(UIWindow *self, SEL _cmd, UIView *view) = NULL;
 static void (*original_sendEvent)(UIWindow *self, SEL _cmd, UIEvent *event) = NULL;
-static NSMapTable<UITouch *, NSValue *> *trackedDragTouches;
+static NSMapTable<UITouch *, NSValue *> *trackedTouchStartPoints;
+static NSHashTable<UITouch *> *activeDragTouches;
 
 static void my_bringSubviewToFront(UIWindow *self, SEL _cmd, UIView *view) {
   original_bringSubviewToFront(self, _cmd, view);
@@ -56,28 +57,33 @@ static void my_sendEvent(UIWindow *self, SEL _cmd, UIEvent *event) {
   if (event.type == UIEventTypeTouches) {
     static dispatch_once_t touchSetOnce;
     dispatch_once(&touchSetOnce, ^{
-      trackedDragTouches = [NSMapTable strongToStrongObjectsMapTable];
+      trackedTouchStartPoints = [NSMapTable strongToStrongObjectsMapTable];
+      activeDragTouches = [NSHashTable hashTableWithOptions:NSPointerFunctionsStrongMemory |
+                                                           NSPointerFunctionsObjectPointerPersonality];
     });
 
     for (UITouch *touch in event.allTouches) {
       if (touch.phase == UITouchPhaseBegan) {
-        [trackedDragTouches setObject:[NSValue valueWithCGPoint:[touch locationInView:nil]] forKey:touch];
+        [trackedTouchStartPoints setObject:[NSValue valueWithCGPoint:[touch locationInView:nil]] forKey:touch];
       } else if (touch.phase == UITouchPhaseMoved) {
-        NSValue *startValue = [trackedDragTouches objectForKey:touch];
+        NSValue *startValue = [trackedTouchStartPoints objectForKey:touch];
         if (startValue &&
             ![NSUserDefaults.standardUserDefaults boolForKey:@"LuckySpeeder.disableGestureProtection"]) {
           CGPoint start = startValue.CGPointValue;
           CGPoint now = [touch locationInView:nil];
           CGFloat dx = now.x - start.x, dy = now.y - start.y;
-          if (dx * dx + dy * dy >= 4.0) set_input_pause();
+          if (dx * dx + dy * dy >= 4.0) {
+            [activeDragTouches addObject:touch];
+            set_input_pause();
+          }
         }
       } else if (touch.phase == UITouchPhaseEnded ||
                  touch.phase == UITouchPhaseCancelled) {
-        if ([trackedDragTouches objectForKey:touch]) {
-          if (![NSUserDefaults.standardUserDefaults boolForKey:@"LuckySpeeder.disableGestureProtection"])
-            set_input_pause(); // brief 1x grace period for the release/fling
-          [trackedDragTouches removeObjectForKey:touch];
-        }
+        if ([activeDragTouches containsObject:touch] &&
+            ![NSUserDefaults.standardUserDefaults boolForKey:@"LuckySpeeder.disableGestureProtection"])
+          set_input_pause(); // brief 1x grace period for the release/fling
+        [activeDragTouches removeObject:touch];
+        [trackedTouchStartPoints removeObjectForKey:touch];
       }
     }
   }
