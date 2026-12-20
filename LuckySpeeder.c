@@ -63,7 +63,7 @@ static int my_gettimeofday(struct timeval *tv, struct timezone *tz) {
       if (delta > 10 * USec_Scale) delta = 10 * USec_Scale; // guard against stalls
 
       double target = gettimeofday_speed;
-      BOOL inputGraceActive = gettimeofday_pause_until_us && now_us <= gettimeofday_pause_until_us;
+      int inputGraceActive = gettimeofday_pause_until_us && now_us <= gettimeofday_pause_until_us;
       if (inputGraceActive) {
         target = 1.0;
         // Do not leave residual accelerated time while a finger is moving.
