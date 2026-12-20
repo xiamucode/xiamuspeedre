@@ -1,5 +1,4 @@
 /*
-
 MIT License
 
 Copyright (c) 2024 kekeimiku
@@ -7,335 +6,295 @@ Copyright (c) 2024 ac0d3r
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
+in the Software without restriction, including without warranty of any kind.
 */
 
 #import "LuckySpeederView.h"
 #import "SpeedController.h"
+#import <math.h>
 
 static NSArray<NSNumber *> *LSPresets(void) {
-  static NSArray<NSNumber *> *presets;
+  static NSArray<NSNumber *> *values;
   static dispatch_once_t once;
-  dispatch_once(&once, ^{
-    presets = @[ @1.5, @3, @5, @20, @100 ];
-  });
-  return presets;
+  dispatch_once(&once, ^{ values = @[ @1.5, @2, @3, @5, @10, @20 ]; });
+  return values;
 }
 
-static const CGFloat kCardW = 248;
-static const CGFloat kCardH = 124;
-static const CGFloat kBubbleD = 40;
-static const CGFloat kEdge = 10;
-static const NSTimeInterval kIdleInterval = 8.0;
+static const CGFloat kBubbleD = 46.0;
+static const CGFloat kCardW = 284.0;
+static const CGFloat kCardH = 190.0;
+static const CGFloat kEdge = 8.0;
 
 @interface LuckySpeederView ()
-
 @property(nonatomic, assign) BOOL expanded;
 @property(nonatomic, assign) BOOL running;
 @property(nonatomic, assign) CGFloat speed;
 @property(nonatomic, assign) CGPoint dragStartCenter;
-@property(nonatomic, strong) NSTimer *idleTimer;
 @property(nonatomic, strong) UIView *bubble;
 @property(nonatomic, strong) UILabel *bubbleLabel;
 @property(nonatomic, strong) UIVisualEffectView *card;
-@property(nonatomic, strong) UIImageView *spadeIcon;
 @property(nonatomic, strong) UILabel *titleLabel;
+@property(nonatomic, strong) UILabel *statusLabel;
 @property(nonatomic, strong) UIButton *collapseButton;
 @property(nonatomic, strong) NSMutableArray<UIButton *> *chips;
 @property(nonatomic, strong) UIButton *minusButton;
 @property(nonatomic, strong) UIButton *plusButton;
 @property(nonatomic, strong) UIButton *playButton;
 @property(nonatomic, strong) UILabel *valueLabel;
-
+@property(nonatomic, strong) UIButton *customButton;
 @end
 
 @implementation LuckySpeederView
 
-#pragma mark - Init
-
 - (LuckySpeederView *)initWithSize:(CGSize)size {
-  self = [super initWithFrame:CGRectMake(size.width - kBubbleD - 14, size.height / 4.0, kBubbleD, kBubbleD)];
-  if (!self) return self;
-
-  self.backgroundColor = [UIColor clearColor];
+  self = [super initWithFrame:CGRectMake(MAX(8, size.width - kBubbleD - 24), size.height * 0.30, kBubbleD, kBubbleD)];
+  if (!self) return nil;
+  self.backgroundColor = UIColor.clearColor;
   self.speed = 5.0;
   self.chips = [NSMutableArray array];
-
   [self buildBubble];
   [self buildCard];
   [self refreshUI];
 
   UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handlePan:)];
+  pan.cancelsTouchesInView = NO;
   [self addGestureRecognizer:pan];
-
-  [self resetIdleTimer];
   return self;
 }
 
-#pragma mark - Build UI
+- (UIButton *)circleButton:(NSString *)symbol diameter:(CGFloat)diameter {
+  UIButton *button = [UIButton buttonWithType:UIButtonTypeCustom];
+  button.backgroundColor = [UIColor colorWithWhite:1 alpha:0.09];
+  button.layer.cornerRadius = diameter / 2;
+  UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:diameter * 0.40 weight:UIImageSymbolWeightSemibold];
+  [button setImage:[UIImage systemImageNamed:symbol withConfiguration:cfg] forState:UIControlStateNormal];
+  button.tintColor = UIColor.whiteColor;
+  return button;
+}
 
 - (void)buildBubble {
-  CGFloat d = kBubbleD;
-
   self.bubble = [[UIView alloc] initWithFrame:self.bounds];
-  self.bubble.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-  self.bubble.backgroundColor = [UIColor colorWithWhite:0.10 alpha:0.86];
-  self.bubble.layer.cornerRadius = d / 2;
-  self.bubble.layer.borderWidth = 1.0;
-  self.bubble.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.15].CGColor;
+  self.bubble.backgroundColor = [UIColor colorWithRed:0.07 green:0.10 blue:0.14 alpha:0.94];
+  self.bubble.layer.cornerRadius = kBubbleD / 2;
+  self.bubble.layer.borderWidth = 1;
+  self.bubble.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.22].CGColor;
+  self.bubble.layer.shadowColor = UIColor.blackColor.CGColor;
+  self.bubble.layer.shadowOpacity = 0.25;
+  self.bubble.layer.shadowRadius = 8;
+  self.bubble.layer.shadowOffset = CGSizeMake(0, 3);
 
   self.bubbleLabel = [[UILabel alloc] initWithFrame:self.bubble.bounds];
   self.bubbleLabel.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
   self.bubbleLabel.textAlignment = NSTextAlignmentCenter;
-  self.bubbleLabel.font = [UIFont monospacedDigitSystemFontOfSize:10.5 weight:UIFontWeightSemibold];
-  self.bubbleLabel.textColor = [UIColor whiteColor];
+  self.bubbleLabel.font = [UIFont monospacedDigitSystemFontOfSize:11 weight:UIFontWeightBold];
+  self.bubbleLabel.textColor = UIColor.whiteColor;
   self.bubbleLabel.adjustsFontSizeToFitWidth = YES;
   [self.bubble addSubview:self.bubbleLabel];
 
   UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(expand)];
   [self.bubble addGestureRecognizer:tap];
-
   [self addSubview:self.bubble];
 }
 
-- (UIButton *)circleButtonWithSymbol:(NSString *)name diameter:(CGFloat)dia {
-  UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
-  b.backgroundColor = [UIColor colorWithWhite:1 alpha:0.08];
-  b.layer.cornerRadius = dia / 2;
-  UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:dia * 0.42 weight:UIImageSymbolWeightSemibold];
-  [b setImage:[UIImage systemImageNamed:name withConfiguration:cfg] forState:UIControlStateNormal];
-  b.tintColor = [UIColor colorWithWhite:1 alpha:0.92];
-  return b;
-}
-
 - (void)buildCard {
-  UIVisualEffectView *card = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThickMaterialDark]];
-  card.layer.cornerRadius = 16;
-  card.layer.masksToBounds = YES;
-  card.hidden = YES;
-  self.card = card;
-  [self addSubview:card];
+  self.card = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterialDark]];
+  self.card.hidden = YES;
+  self.card.layer.cornerRadius = 19;
+  self.card.layer.masksToBounds = YES;
+  self.card.layer.borderWidth = 1;
+  self.card.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.12].CGColor;
+  [self addSubview:self.card];
 
-  UIView *host = card.contentView;
-
-  self.spadeIcon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"suit.spade.fill" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:10 weight:UIImageSymbolWeightBold]]];
-  self.spadeIcon.tintColor = [UIColor systemTealColor];
-  [host addSubview:self.spadeIcon];
-
+  UIView *host = self.card.contentView;
   self.titleLabel = [[UILabel alloc] init];
-  self.titleLabel.text = @"变速";
-  self.titleLabel.font = [UIFont systemFontOfSize:11 weight:UIFontWeightSemibold];
-  self.titleLabel.textColor = [UIColor colorWithWhite:1 alpha:0.55];
+  self.titleLabel.text = @"LUCKY SPEEDER";
+  self.titleLabel.font = [UIFont systemFontOfSize:11 weight:UIFontWeightBold];
+  self.titleLabel.textColor = [UIColor colorWithWhite:1 alpha:0.68];
   [host addSubview:self.titleLabel];
 
-  self.collapseButton = [UIButton buttonWithType:UIButtonTypeCustom];
-  UIImageSymbolConfiguration *chevron = [UIImageSymbolConfiguration configurationWithPointSize:9 weight:UIImageSymbolWeightBold];
-  [self.collapseButton setImage:[UIImage systemImageNamed:@"chevron.down" withConfiguration:chevron] forState:UIControlStateNormal];
-  self.collapseButton.tintColor = [UIColor colorWithWhite:1 alpha:0.40];
+  self.statusLabel = [[UILabel alloc] init];
+  self.statusLabel.font = [UIFont systemFontOfSize:10 weight:UIFontWeightMedium];
+  self.statusLabel.textAlignment = NSTextAlignmentRight;
+  [host addSubview:self.statusLabel];
+
+  self.collapseButton = [self circleButton:@"xmark" diameter:25];
+  self.collapseButton.backgroundColor = [UIColor colorWithWhite:1 alpha:0.10];
   [self.collapseButton addTarget:self action:@selector(collapse) forControlEvents:UIControlEventTouchUpInside];
   [host addSubview:self.collapseButton];
 
   for (NSUInteger i = 0; i < LSPresets().count; i++) {
     UIButton *chip = [UIButton buttonWithType:UIButtonTypeCustom];
     chip.tag = (NSInteger)i;
-    chip.layer.cornerRadius = 7;
-    chip.layer.borderWidth = 1.0;
-    chip.titleLabel.font = [UIFont monospacedDigitSystemFontOfSize:10.5 weight:UIFontWeightSemibold];
+    chip.layer.cornerRadius = 9;
+    chip.layer.borderWidth = 1;
+    chip.titleLabel.font = [UIFont monospacedDigitSystemFontOfSize:11 weight:UIFontWeightSemibold];
     [chip setTitle:[self textForSpeed:LSPresets()[i].doubleValue] forState:UIControlStateNormal];
     [chip addTarget:self action:@selector(chipTapped:) forControlEvents:UIControlEventTouchUpInside];
     [self.chips addObject:chip];
     [host addSubview:chip];
   }
 
-  self.minusButton = [self circleButtonWithSymbol:@"minus" diameter:30];
+  self.minusButton = [self circleButton:@"minus" diameter:34];
   [self.minusButton addTarget:self action:@selector(minusTapped) forControlEvents:UIControlEventTouchUpInside];
   [host addSubview:self.minusButton];
 
-  self.plusButton = [self circleButtonWithSymbol:@"plus" diameter:30];
+  self.plusButton = [self circleButton:@"plus" diameter:34];
   [self.plusButton addTarget:self action:@selector(plusTapped) forControlEvents:UIControlEventTouchUpInside];
   [host addSubview:self.plusButton];
 
-  self.playButton = [self circleButtonWithSymbol:@"play.fill" diameter:36];
+  self.playButton = [self circleButton:@"play.fill" diameter:42];
   [self.playButton addTarget:self action:@selector(playTapped) forControlEvents:UIControlEventTouchUpInside];
   [host addSubview:self.playButton];
 
   self.valueLabel = [[UILabel alloc] init];
   self.valueLabel.textAlignment = NSTextAlignmentCenter;
-  self.valueLabel.font = [UIFont monospacedDigitSystemFontOfSize:16 weight:UIFontWeightSemibold];
-  self.valueLabel.textColor = [UIColor whiteColor];
+  self.valueLabel.font = [UIFont monospacedDigitSystemFontOfSize:23 weight:UIFontWeightBold];
+  self.valueLabel.textColor = UIColor.whiteColor;
   self.valueLabel.adjustsFontSizeToFitWidth = YES;
   [host addSubview:self.valueLabel];
 
-  UITapGestureRecognizer *doubleTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(collapse)];
-  doubleTap.numberOfTapsRequired = 2;
-  doubleTap.cancelsTouchesInView = NO;
-  [card addGestureRecognizer:doubleTap];
+  self.customButton = [UIButton buttonWithType:UIButtonTypeSystem];
+  self.customButton.backgroundColor = [UIColor colorWithRed:0.10 green:0.62 blue:0.58 alpha:0.20];
+  self.customButton.layer.cornerRadius = 10;
+  self.customButton.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
+  [self.customButton setTitle:@"⌨  输入自定义倍数" forState:UIControlStateNormal];
+  [self.customButton setTitleColor:UIColor.systemTealColor forState:UIControlStateNormal];
+  [self.customButton addTarget:self action:@selector(customSpeedTapped) forControlEvents:UIControlEventTouchUpInside];
+  [host addSubview:self.customButton];
 }
 
-#pragma mark - Layout
+- (void)layoutCard {
+  CGFloat w = kCardW, pad = 14;
+  self.titleLabel.frame = CGRectMake(pad, 12, 130, 18);
+  self.statusLabel.frame = CGRectMake(w - 104, 12, 58, 18);
+  self.collapseButton.frame = CGRectMake(w - pad - 25, 8, 25, 25);
 
-- (void)layoutCard:(CGSize)size {
-  CGFloat W = size.width;
-  CGFloat pad = 12;
-
-  self.spadeIcon.frame = CGRectMake(pad, 10, 11, 11);
-  self.titleLabel.frame = CGRectMake(pad + 16, 7, 90, 17);
-  self.collapseButton.frame = CGRectMake(W - pad - 20, 6, 20, 20);
-
-  CGFloat chipY = 30, chipH = 24, gap = 6;
-  CGFloat chipW = (W - pad * 2 - gap * 4) / 5.0;
+  CGFloat gap = 6, chipW = (w - pad * 2 - gap * 5) / 6.0;
   for (NSUInteger i = 0; i < self.chips.count; i++) {
-    self.chips[i].frame = CGRectMake(pad + i * (chipW + gap), chipY, chipW, chipH);
+    self.chips[i].frame = CGRectMake(pad + i * (chipW + gap), 43, chipW, 29);
   }
 
-  CGFloat rowY = 62, rowH = 36;
-  self.minusButton.frame = CGRectMake(pad, rowY + (rowH - 30) / 2, 30, 30);
-  self.playButton.frame = CGRectMake(W - pad - 36, rowY, 36, 36);
-  self.plusButton.frame = CGRectMake(W - pad - 36 - 7 - 30, rowY + (rowH - 30) / 2, 30, 30);
-
-  CGFloat vx = pad + 30 + 8;
-  self.valueLabel.frame = CGRectMake(vx, rowY, self.plusButton.frame.origin.x - vx - 8, rowH);
+  self.minusButton.frame = CGRectMake(pad + 8, 87, 34, 34);
+  self.plusButton.frame = CGRectMake(w - pad - 34 - 8, 87, 34, 34);
+  self.playButton.frame = CGRectMake(w - pad - 42, 83, 42, 42);
+  self.valueLabel.frame = CGRectMake(65, 81, w - 65 - 65, 45);
+  self.customButton.frame = CGRectMake(pad, 139, w - pad * 2, 36);
 }
-
-#pragma mark - Expand / Collapse
 
 - (void)expand {
   if (self.expanded) return;
   self.expanded = YES;
-  [self.idleTimer invalidate];
-
-  CGFloat superW = self.superview ? self.superview.bounds.size.width : [UIScreen mainScreen].bounds.size.width;
-  CGSize target = CGSizeMake(MIN(kCardW, superW - 2 * kEdge), kCardH);
-
-  [self layoutCard:target];
+  [self layoutCard];
   self.card.hidden = NO;
-  self.card.frame = CGRectMake(0, 0, kBubbleD, kBubbleD);
   self.card.alpha = 0;
+  self.card.frame = CGRectMake(0, 0, kBubbleD, kBubbleD);
   self.bubble.hidden = YES;
-
-  [UIView animateWithDuration:0.36 delay:0 usingSpringWithDamping:0.84 initialSpringVelocity:0.5 options:UIViewAnimationOptionAllowUserInteraction animations:^{
-    self.bounds = CGRectMake(0, 0, target.width, target.height);
-    self.card.frame = CGRectMake(0, 0, target.width, target.height);
+  [UIView animateWithDuration:0.24 delay:0 usingSpringWithDamping:0.88 initialSpringVelocity:0.4 options:UIViewAnimationOptionAllowUserInteraction animations:^{
+    self.bounds = CGRectMake(0, 0, kCardW, kCardH);
+    self.card.frame = self.bounds;
     self.card.alpha = 1;
   } completion:^(BOOL finished) {
-    [self clampCenterWithSize:target];
-    [self resetIdleTimer];
+    [self clampToVisibleArea];
   }];
 }
 
 - (void)collapse {
   if (!self.expanded) return;
   self.expanded = NO;
-  [self.idleTimer invalidate];
-
   self.bubble.hidden = NO;
   self.bubble.alpha = 0;
-
-  [UIView animateWithDuration:0.30 delay:0 usingSpringWithDamping:0.9 initialSpringVelocity:0.3 options:UIViewAnimationOptionAllowUserInteraction animations:^{
+  [UIView animateWithDuration:0.20 animations:^{
     self.bounds = CGRectMake(0, 0, kBubbleD, kBubbleD);
-    self.card.frame = CGRectMake(0, 0, kBubbleD, kBubbleD);
+    self.card.frame = self.bounds;
     self.card.alpha = 0;
     self.bubble.frame = self.bounds;
     self.bubble.alpha = 1;
   } completion:^(BOOL finished) {
     self.card.hidden = YES;
-    [self clampCenterWithSize:CGSizeMake(kBubbleD, kBubbleD)];
+    [self clampToVisibleArea];
   }];
 }
 
-- (void)clampCenterWithSize:(CGSize)size {
-  CGFloat superW = self.superview ? self.superview.bounds.size.width : [UIScreen mainScreen].bounds.size.width;
-  CGFloat superH = self.superview ? self.superview.bounds.size.height : [UIScreen mainScreen].bounds.size.height;
-
+- (void)clampToVisibleArea {
+  if (!self.superview) return;
+  UIEdgeInsets safe = self.superview.safeAreaInsets;
+  CGFloat hw = self.bounds.size.width / 2, hh = self.bounds.size.height / 2;
   CGPoint c = self.center;
-  c.x = MAX(size.width / 2 + kEdge, MIN(c.x, superW - size.width / 2 - kEdge));
-  c.y = MAX(size.height / 2 + 26, MIN(c.y, superH - size.height / 2 - kEdge));
-
-  if (!CGPointEqualToPoint(c, self.center)) {
-    [UIView animateWithDuration:0.22 animations:^{
-      self.center = c;
-    }];
-  }
+  c.x = MAX(hw + kEdge, MIN(c.x, self.superview.bounds.size.width - hw - kEdge));
+  c.y = MAX(hh + safe.top + 4, MIN(c.y, self.superview.bounds.size.height - hh - safe.bottom - 4));
+  self.center = c;
 }
-
-#pragma mark - Drag
 
 - (void)handlePan:(UIPanGestureRecognizer *)gesture {
-  CGPoint translation = [gesture translationInView:self.superview];
-
-  if (gesture.state == UIGestureRecognizerStateBegan) {
-    self.dragStartCenter = self.center;
-    [self.idleTimer invalidate];
-    self.alpha = 1.0;
-  }
-
-  CGFloat hw = self.bounds.size.width / 2;
-  CGFloat hh = self.bounds.size.height / 2;
-  CGFloat superW = self.superview ? self.superview.bounds.size.width : [UIScreen mainScreen].bounds.size.width;
-  CGFloat superH = self.superview ? self.superview.bounds.size.height : [UIScreen mainScreen].bounds.size.height;
-
-  CGPoint c = CGPointMake(self.dragStartCenter.x + translation.x, self.dragStartCenter.y + translation.y);
-  c.x = MAX(hw + kEdge, MIN(c.x, superW - hw - kEdge));
-  c.y = MAX(hh + kEdge, MIN(c.y, superH - hh - kEdge));
-  self.center = c;
-
-  if (gesture.state == UIGestureRecognizerStateEnded || gesture.state == UIGestureRecognizerStateCancelled) {
-    CGFloat targetX = self.center.x < superW / 2 ? hw + kEdge : superW - hw - kEdge;
-    [UIView animateWithDuration:0.22 animations:^{
-      self.center = CGPointMake(targetX, self.center.y);
-    }];
-    [self resetIdleTimer];
+  if (gesture.state == UIGestureRecognizerStateBegan) self.dragStartCenter = self.center;
+  if (gesture.state == UIGestureRecognizerStateChanged || gesture.state == UIGestureRecognizerStateEnded) {
+    CGPoint t = [gesture translationInView:self.superview];
+    CGFloat hw = self.bounds.size.width / 2, hh = self.bounds.size.height / 2;
+    CGFloat maxX = self.superview.bounds.size.width - hw - kEdge;
+    CGFloat maxY = self.superview.bounds.size.height - hh - self.superview.safeAreaInsets.bottom - 4;
+    CGFloat minY = hh + self.superview.safeAreaInsets.top + 4;
+    CGPoint c = CGPointMake(self.dragStartCenter.x + t.x, self.dragStartCenter.y + t.y);
+    c.x = MAX(hw + kEdge, MIN(c.x, maxX));
+    c.y = MAX(minY, MIN(c.y, maxY));
+    self.center = c;
   }
 }
 
-#pragma mark - Actions
+- (void)setSpeedValue:(CGFloat)value {
+  value = MAX(0.1, MIN(999.0, value));
+  self.speed = value;
+  if (self.running) {
+    NSError *error = nil;
+    if (![[SpeedController sharedController] setSpeed:value error:&error]) {
+      NSLog(@"[LuckySpeeder] Update speed failed: %@", error.localizedDescription);
+    }
+  }
+  [self refreshUI];
+}
 
 - (void)chipTapped:(UIButton *)sender {
-  self.speed = LSPresets()[sender.tag].doubleValue;
-  if (self.running) [[SpeedController sharedController] setSpeed:self.speed error:nil];
-  [self refreshUI];
-  [self resetIdleTimer];
+  [self setSpeedValue:LSPresets()[sender.tag].doubleValue];
+}
 
-  [UIView animateWithDuration:0.08 animations:^{
-    sender.transform = CGAffineTransformMakeScale(0.92, 0.92);
-  } completion:^(BOOL finished) {
-    [UIView animateWithDuration:0.16 animations:^{
-      sender.transform = CGAffineTransformIdentity;
-    }];
+- (void)minusTapped { [self setSpeedValue:self.speed - 1.0]; }
+- (void)plusTapped { [self setSpeedValue:self.speed + 1.0]; }
+
+- (UIViewController *)presentingController {
+  UIResponder *responder = self;
+  while ((responder = [responder nextResponder])) {
+    if ([responder isKindOfClass:UIViewController.class]) return (UIViewController *)responder;
+  }
+  UIWindow *window = self.window;
+  UIViewController *controller = window.rootViewController;
+  while (controller.presentedViewController) controller = controller.presentedViewController;
+  return controller;
+}
+
+- (void)customSpeedTapped {
+  UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"自定义速度" message:@"输入 0.1 到 999 之间的倍数" preferredStyle:UIAlertControllerStyleAlert];
+  [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
+    field.placeholder = @"例如 12.5";
+    field.keyboardType = UIKeyboardTypeDecimalPad;
+    field.text = [self formattedNumber:self.speed];
+    field.clearButtonMode = UITextFieldViewModeWhileEditing;
   }];
-}
-
-- (void)minusTapped {
-  CGFloat v = self.speed - 1.0;
-  if (v < 0.1) v = 0.1;
-  self.speed = v;
-  if (self.running) [[SpeedController sharedController] setSpeed:v error:nil];
-  [self refreshUI];
-  [self resetIdleTimer];
-}
-
-- (void)plusTapped {
-  CGFloat v = self.speed + 1.0;
-  if (v > 999) v = 999;
-  self.speed = v;
-  if (self.running) [[SpeedController sharedController] setSpeed:v error:nil];
-  [self refreshUI];
-  [self resetIdleTimer];
+  __weak typeof(self) weakSelf = self;
+  [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+  [alert addAction:[UIAlertAction actionWithTitle:@"应用" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+    NSString *raw = [alert.textFields.firstObject.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    NSString *normalized = [raw stringByReplacingOccurrencesOfString:@"," withString:@"."];
+    NSScanner *scanner = [NSScanner scannerWithString:normalized];
+    double value = 0;
+    BOOL valid = normalized.length > 0 && [scanner scanDouble:&value] && scanner.isAtEnd && isfinite(value) && value >= 0.1 && value <= 999.0;
+    if (!valid) {
+      UIAlertController *error = [UIAlertController alertControllerWithTitle:@"倍数无效" message:@"请输入 0.1–999 之间的数字，例如 12.5。" preferredStyle:UIAlertControllerStyleAlert];
+      [error addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
+      [[weakSelf presentingController] presentViewController:error animated:YES completion:nil];
+      return;
+    }
+    [weakSelf setSpeedValue:value];
+  }]];
+  [[self presentingController] presentViewController:alert animated:YES completion:nil];
 }
 
 - (void)playTapped {
@@ -346,77 +305,41 @@ static const NSTimeInterval kIdleInterval = 8.0;
     NSError *error = nil;
     self.running = [[SpeedController sharedController] startWithSpeed:self.speed error:&error];
     if (!self.running && error) {
-      NSLog(@"[LuckySpeeder] Start failed: %@", error.localizedDescription);
+      UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"启动失败" message:error.localizedDescription preferredStyle:UIAlertControllerStyleAlert];
+      [alert addAction:[UIAlertAction actionWithTitle:@"确定" style:UIAlertActionStyleDefault handler:nil]];
+      [[self presentingController] presentViewController:alert animated:YES completion:nil];
     }
   }
   [self refreshUI];
-  [self resetIdleTimer];
-
-  [UIView animateWithDuration:0.08 animations:^{
-    self.playButton.transform = CGAffineTransformMakeScale(0.9, 0.9);
-  } completion:^(BOOL finished) {
-    [UIView animateWithDuration:0.18 animations:^{
-      self.playButton.transform = CGAffineTransformIdentity;
-    }];
-  }];
 }
 
-#pragma mark - Refresh
+- (NSString *)formattedNumber:(double)value {
+  return [NSString stringWithFormat:@"%.3g", value];
+}
 
-- (NSString *)textForSpeed:(double)v {
-  if (fabs(v - round(v)) < 0.001) {
-    return [NSString stringWithFormat:@"%.0f×", v];
-  }
-  return [NSString stringWithFormat:@"%.1f×", v];
+- (NSString *)textForSpeed:(double)value {
+  return [NSString stringWithFormat:@"%@×", [self formattedNumber:value]];
 }
 
 - (void)refreshUI {
-  UIColor *accent = [UIColor systemTealColor];
+  UIColor *accent = UIColor.systemTealColor;
   NSString *text = [self textForSpeed:self.speed];
-
   self.valueLabel.text = text;
-  self.valueLabel.textColor = self.running ? accent : [UIColor whiteColor];
+  self.valueLabel.textColor = self.running ? accent : UIColor.whiteColor;
   self.bubbleLabel.text = text;
-  self.bubbleLabel.textColor = self.running ? accent : [UIColor whiteColor];
-
-  self.bubble.layer.borderColor = (self.running ? accent : [UIColor colorWithWhite:1 alpha:0.15]).CGColor;
-  self.bubble.layer.borderWidth = self.running ? 1.4 : 1.0;
-
+  self.bubbleLabel.textColor = self.running ? accent : UIColor.whiteColor;
+  self.bubble.layer.borderColor = (self.running ? accent : [UIColor colorWithWhite:1 alpha:0.22]).CGColor;
+  self.statusLabel.text = self.running ? @"运行中" : @"已暂停";
+  self.statusLabel.textColor = self.running ? accent : [UIColor colorWithWhite:1 alpha:0.48];
   for (UIButton *chip in self.chips) {
-    double p = LSPresets()[chip.tag].doubleValue;
-    BOOL selected = fabs(p - self.speed) < 0.001;
-    if (selected) {
-      chip.backgroundColor = [accent colorWithAlphaComponent:0.20];
-      chip.layer.borderColor = [accent colorWithAlphaComponent:0.90].CGColor;
-      [chip setTitleColor:accent forState:UIControlStateNormal];
-    } else {
-      chip.backgroundColor = [UIColor colorWithWhite:1 alpha:0.07];
-      chip.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.10].CGColor;
-      [chip setTitleColor:[UIColor colorWithWhite:1 alpha:0.72] forState:UIControlStateNormal];
-    }
+    BOOL selected = fabs(LSPresets()[chip.tag].doubleValue - self.speed) < 0.0001;
+    chip.backgroundColor = selected ? [accent colorWithAlphaComponent:0.20] : [UIColor colorWithWhite:1 alpha:0.07];
+    chip.layer.borderColor = selected ? [accent colorWithAlphaComponent:0.85].CGColor : [UIColor colorWithWhite:1 alpha:0.10].CGColor;
+    [chip setTitleColor:selected ? accent : [UIColor colorWithWhite:1 alpha:0.82] forState:UIControlStateNormal];
   }
-
-  UIImageSymbolConfiguration *playCfg = [UIImageSymbolConfiguration configurationWithPointSize:12 weight:UIImageSymbolWeightBold];
-  UIImage *icon = [UIImage systemImageNamed:(self.running ? @"pause.fill" : @"play.fill") withConfiguration:playCfg];
-  [self.playButton setImage:icon forState:UIControlStateNormal];
-  self.playButton.backgroundColor = self.running ? accent : [UIColor colorWithWhite:1 alpha:0.12];
-  self.playButton.tintColor = [UIColor whiteColor];
-}
-
-#pragma mark - Idle
-
-- (void)resetIdleTimer {
-  [self.idleTimer invalidate];
-  if (!self.expanded) return;
-  self.idleTimer = [NSTimer scheduledTimerWithTimeInterval:kIdleInterval target:self selector:@selector(onIdle) userInfo:nil repeats:NO];
-}
-
-- (void)onIdle {
-  [self collapse];
-}
-
-- (void)dealloc {
-  [self.idleTimer invalidate];
+  UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:14 weight:UIImageSymbolWeightBold];
+  [self.playButton setImage:[UIImage systemImageNamed:(self.running ? @"pause.fill" : @"play.fill") withConfiguration:cfg] forState:UIControlStateNormal];
+  self.playButton.backgroundColor = self.running ? accent : [UIColor colorWithRed:0.10 green:0.62 blue:0.58 alpha:0.85];
 }
 
 @end
