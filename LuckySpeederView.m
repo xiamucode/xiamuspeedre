@@ -22,7 +22,7 @@ static NSArray<NSNumber *> *LSPresets(void) {
 
 static const CGFloat kBubbleD = 30.0;
 static const CGFloat kCardW = 232.0;
-static const CGFloat kCardH = 148.0;
+static const CGFloat kCardH = 164.0;
 static const CGFloat kEdge = 5.0;
 
 @interface LuckySpeederView ()
@@ -44,6 +44,15 @@ static const CGFloat kEdge = 5.0;
 @property(nonatomic, strong) UIButton *playButton;
 @property(nonatomic, strong) UILabel *valueLabel;
 @property(nonatomic, strong) UIButton *customButton;
+@property(nonatomic, strong) UIButton *gestureProtectionButton;
+@property(nonatomic, strong) NSTimer *repeatTimer;
+@property(nonatomic, assign) CGFloat repeatDirection;
+@property(nonatomic, assign) BOOL temporarilyPausedForBackground;
+- (void)dealloc {
+  [self.repeatTimer invalidate];
+  [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
 @end
 
 @implementation LuckySpeederView
@@ -59,6 +68,8 @@ static const CGFloat kEdge = 5.0;
   [self buildBubble];
   [self buildCard];
   [self refreshUI];
+  [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(appDidEnterBackground) name:UIApplicationDidEnterBackgroundNotification object:nil];
+  [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(appWillEnterForeground) name:UIApplicationWillEnterForegroundNotification object:nil];
 
 
   return self;
@@ -148,11 +159,13 @@ static const CGFloat kEdge = 5.0;
 
   self.minusButton = [self circleButton:@"minus" diameter:27];
   [self.minusButton addTarget:self action:@selector(minusTapped) forControlEvents:UIControlEventTouchUpInside];
+  [self addRepeatGestureToButton:self.minusButton direction:-1];
   [self addPressFeedbackToControl:self.minusButton];
   [host addSubview:self.minusButton];
 
   self.plusButton = [self circleButton:@"plus" diameter:27];
   [self.plusButton addTarget:self action:@selector(plusTapped) forControlEvents:UIControlEventTouchUpInside];
+  [self addRepeatGestureToButton:self.plusButton direction:1];
   [self addPressFeedbackToControl:self.plusButton];
   [host addSubview:self.plusButton];
 
@@ -177,6 +190,13 @@ static const CGFloat kEdge = 5.0;
   [self.customButton addTarget:self action:@selector(customSpeedTapped) forControlEvents:UIControlEventTouchUpInside];
   [self addPressFeedbackToControl:self.customButton];
   [host addSubview:self.customButton];
+
+  self.gestureProtectionButton = [UIButton buttonWithType:UIButtonTypeSystem];
+  self.gestureProtectionButton.titleLabel.font = [UIFont systemFontOfSize:9 weight:UIFontWeightMedium];
+  [self.gestureProtectionButton setTitleColor:[UIColor colorWithWhite:1 alpha:0.72] forState:UIControlStateNormal];
+  [self.gestureProtectionButton addTarget:self action:@selector(toggleGestureProtection) forControlEvents:UIControlEventTouchUpInside];
+  [host addSubview:self.gestureProtectionButton];
+  [self updateGestureProtectionButton];
 }
 
 - (void)layoutCard {
@@ -194,7 +214,8 @@ static const CGFloat kEdge = 5.0;
   self.plusButton.frame = CGRectMake(pad + 33, 57, 27, 27);
   self.playButton.frame = CGRectMake(w - pad - 32, 54, 32, 32);
   self.valueLabel.frame = CGRectMake(68, 53, w - 68 - 49, 34);
-  self.customButton.frame = CGRectMake(pad, 98, w - pad * 2, 30);
+  self.customButton.frame = CGRectMake(pad, 94, w - pad * 2, 27);
+  self.gestureProtectionButton.frame = CGRectMake(pad, 124, w - pad * 2, 22);
 }
 
 - (void)addPressFeedbackToControl:(UIControl *)control {
@@ -348,6 +369,65 @@ static const CGFloat kEdge = 5.0;
 - (void)minusTapped { [self setSpeedValue:self.speed - 1.0]; }
 - (void)plusTapped { [self setSpeedValue:self.speed + 1.0]; }
 
+- (void)addRepeatGestureToButton:(UIButton *)button direction:(CGFloat)direction {
+  UILongPressGestureRecognizer *longPress = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(handleRepeatPress:)];
+  longPress.minimumPressDuration = 0.38;
+  longPress.cancelsTouchesInView = NO;
+  longPress.allowableMovement = 12;
+  longPress.view.tag = direction < 0 ? -1 : 1;
+  [button addGestureRecognizer:longPress];
+}
+
+- (void)handleRepeatPress:(UILongPressGestureRecognizer *)gesture {
+  if (gesture.state == UIGestureRecognizerStateBegan) {
+    self.repeatDirection = gesture.view.tag;
+    [self.repeatTimer invalidate];
+    self.repeatTimer = [NSTimer scheduledTimerWithTimeInterval:0.10 target:self selector:@selector(repeatSpeedStep) userInfo:nil repeats:YES];
+    [self repeatSpeedStep];
+  } else if (gesture.state == UIGestureRecognizerStateEnded ||
+             gesture.state == UIGestureRecognizerStateCancelled ||
+             gesture.state == UIGestureRecognizerStateFailed) {
+    [self.repeatTimer invalidate];
+    self.repeatTimer = nil;
+  }
+}
+
+- (void)repeatSpeedStep {
+  CGFloat step = (self.speed >= 100.0) ? 10.0 : ((self.speed >= 10.0) ? 2.0 : 0.5);
+  [self setSpeedValue:self.speed + self.repeatDirection * step];
+}
+
+- (BOOL)isGestureProtectionEnabled {
+  return ![NSUserDefaults.standardUserDefaults boolForKey:@"LuckySpeeder.disableGestureProtection"];
+}
+
+- (void)updateGestureProtectionButton {
+  NSString *state = [self isGestureProtectionEnabled] ? @"开" : @"关";
+  [self.gestureProtectionButton setTitle:[NSString stringWithFormat:@"滑动保护：%@  ·  拖动时临时使用 1×", state] forState:UIControlStateNormal];
+  [self.gestureProtectionButton setTitleColor:[self isGestureProtectionEnabled] ? UIColor.systemTealColor : [UIColor colorWithWhite:1 alpha:0.55] forState:UIControlStateNormal];
+}
+
+- (void)toggleGestureProtection {
+  BOOL enabled = [self isGestureProtectionEnabled];
+  [NSUserDefaults.standardUserDefaults setBool:enabled forKey:@"LuckySpeeder.disableGestureProtection"];
+  [self updateGestureProtectionButton];
+}
+
+- (void)appDidEnterBackground {
+  if (!self.running || self.temporarilyPausedForBackground) return;
+  NSError *error = nil;
+  if ([[SpeedController sharedController] setSpeed:1.0 error:&error]) {
+    self.temporarilyPausedForBackground = YES;
+  }
+}
+
+- (void)appWillEnterForeground {
+  if (!self.running || !self.temporarilyPausedForBackground) return;
+  NSError *error = nil;
+  [[SpeedController sharedController] setSpeed:self.speed error:&error];
+  self.temporarilyPausedForBackground = NO;
+}
+
 - (UIViewController *)presentingController {
   UIResponder *responder = self;
   while ((responder = [responder nextResponder])) {
@@ -429,7 +509,8 @@ static const CGFloat kEdge = 5.0;
   self.bubbleLabel.text = text;
   self.bubbleLabel.textColor = self.running ? accent : UIColor.whiteColor;
   self.bubble.layer.borderColor = (self.running ? accent : [UIColor colorWithWhite:1 alpha:0.22]).CGColor;
-  self.statusLabel.text = self.running ? @"运行中" : @"已暂停";
+  self.statusLabel.text = self.temporarilyPausedForBackground ? @"后台保护" : (self.running ? @"运行中" : @"已暂停");
+  [self updateGestureProtectionButton];
   self.statusLabel.textColor = self.running ? accent : [UIColor colorWithWhite:1 alpha:0.48];
   for (UIButton *chip in self.chips) {
     BOOL selected = fabs(LSPresets()[chip.tag].doubleValue - self.speed) < 0.0001;
