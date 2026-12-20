@@ -299,7 +299,7 @@ static const CGFloat kEdge = 5.0;
     self.bubble.alpha = 1;
   } completion:^(BOOL finished) {
     self.card.hidden = YES;
-    [self snapBubbleToNearestEdge];
+    [self savePosition];
   }];
 }
 
