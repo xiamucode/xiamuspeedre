@@ -130,11 +130,16 @@ static const CGFloat kEdge = 5.0;
   self.titleLabel.text = @"LUCKY SPEEDER";
   self.titleLabel.font = [UIFont systemFontOfSize:9 weight:UIFontWeightBold];
   self.titleLabel.textColor = [UIColor colorWithWhite:1 alpha:0.68];
-  self.titleLabel.userInteractionEnabled = YES;
-  UIPanGestureRecognizer *cardPan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handleCardPan:)];
-  cardPan.cancelsTouchesInView = NO;
-  [self.titleLabel addGestureRecognizer:cardPan];
+  self.titleLabel.userInteractionEnabled = NO;
   [host addSubview:self.titleLabel];
+
+  // Attach the pan recognizer to the card itself so the entire panel can be
+  // dragged, including its empty areas. A recognized drag cancels control
+  // touches; ordinary taps still reach the buttons.
+  UIPanGestureRecognizer *cardPan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handleCardPan:)];
+  cardPan.cancelsTouchesInView = YES;
+  cardPan.delaysTouchesBegan = NO;
+  [self.card addGestureRecognizer:cardPan];
 
   self.statusLabel = [[UILabel alloc] init];
   self.statusLabel.font = [UIFont systemFontOfSize:8 weight:UIFontWeightMedium];
