@@ -333,7 +333,7 @@ static const NSTimeInterval kIdleInterval = 8.0;
   CGFloat v = self.speed + 1.0;
   if (v > 999) v = 999;
   self.speed = v;
-  if (self.running) updateSpeed(v);
+  if (self.running) [[SpeedController sharedController] setSpeed:v error:nil];
   [self refreshUI];
   [self resetIdleTimer];
 }
