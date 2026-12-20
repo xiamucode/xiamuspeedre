@@ -1,0 +1,112 @@
+/*
+
+MIT License
+
+Copyright (c) 2024 kekeimiku
+Copyright (c) 2024 ac0d3r
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+*/
+
+#include "LuckySpeeder.h"
+#include "fishhook.h"
+#include <os/lock.h>
+#include <sys/time.h>
+#include <math.h>
+
+#define USec_Scale (1000000LL)
+
+#define USEC_Scale (1000000LL)
+
+static float gettimeofday_speed = 1.0;      // target speed set by user
+static double gettimeofday_cur_speed = 1.0; // smoothed speed actually applied
+static int64_t gettimeofday_real_last_us = 0;   // last real timestamp seen
+static int64_t gettimeofday_virtual_us = 0;     // accumulated scaled timestamp
+static int64_t gettimeofday_pause_until_us = 0; // real timestamp until which we run 1x
+static os_unfair_lock gettimeofday_lock = OS_UNFAIR_LOCK_INIT;
+
+static int (*original_gettimeofday)(struct timeval *, void *) = NULL;
+
+// The game derives gesture velocity from time deltas. Scaling those deltas
+// makes swipes/scrolls feel dead at high multipliers, so while a drag is in
+// progress we keep the delta unscaled and only carry the virtual clock
+// forward by real time. The clock never jumps backwards.
+static int my_gettimeofday(struct timeval *tv, struct timezone *tz) {
+  os_unfair_lock_lock(&gettimeofday_lock);
+  int ret = original_gettimeofday(tv, tz);
+  if (!ret) {
+    int64_t now_us = (int64_t)tv->tv_sec * USec_Scale + tv->tv_usec;
+
+    if (gettimeofday_real_last_us == 0) {
+      gettimeofday_real_last_us = now_us;
+      gettimeofday_virtual_us = now_us;
+    } else {
+      int64_t delta = now_us - gettimeofday_real_last_us;
+      if (delta < 0) delta = 0;
+      if (delta > 10 * USec_Scale) delta = 10 * USec_Scale; // guard against stalls
+
+      double target = gettimeofday_speed;
+      if (gettimeofday_pause_until_us && now_us <= gettimeofday_pause_until_us) {
+        target = 1.0;
+      }
+
+      // Asymmetric smoothing: slow down near-instantly (keeps swipe velocity
+      // accurate), speed back up over ~250ms (no sudden jump = no flicker).
+      double seconds = (double)delta / 1000000.0;
+      double tau = (target < gettimeofday_cur_speed) ? 0.012 : 0.250;
+      gettimeofday_cur_speed += (target - gettimeofday_cur_speed) * (1.0 - exp(-seconds / tau));
+
+      gettimeofday_virtual_us += (int64_t)((double)delta * gettimeofday_cur_speed);
+      gettimeofday_real_last_us = now_us;
+    }
+
+    tv->tv_sec = (time_t)(gettimeofday_virtual_us / USec_Scale);
+    tv->tv_usec = (suseconds_t)(gettimeofday_virtual_us % USec_Scale);
+  }
+  os_unfair_lock_unlock(&gettimeofday_lock);
+  return ret;
+}
+
+int hook_gettimeofday(void) {
+  if (original_gettimeofday) return 0;
+
+  struct rebinding rebindings = { "gettimeofday", my_gettimeofday, (void *)&original_gettimeofday };
+  return rebind_symbols(&rebindings, 1);
+}
+
+void set_gettimeofday(float value) {
+  os_unfair_lock_lock(&gettimeofday_lock);
+  gettimeofday_speed = value;
+  os_unfair_lock_unlock(&gettimeofday_lock);
+}
+
+void reset_gettimeofday(void) { set_gettimeofday(1.0); }
+
+void set_input_pause(void) {
+  if (!original_gettimeofday) return; // hook not installed, nothing to do
+
+  struct timeval tv;
+  original_gettimeofday(&tv, NULL);
+  int64_t now_us = (int64_t)tv.tv_sec * USec_Scale + tv.tv_usec;
+
+  os_unfair_lock_lock(&gettimeofday_lock);
+  gettimeofday_pause_until_us = now_us + 100 * 1000LL; // 100 ms window
+  os_unfair_lock_unlock(&gettimeofday_lock);
+}
