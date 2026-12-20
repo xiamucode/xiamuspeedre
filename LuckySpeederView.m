@@ -256,6 +256,7 @@ static const CGFloat kEdge = 5.0;
     self.center = CGPointMake(x * self.superview.bounds.size.width, y * self.superview.bounds.size.height);
     [self clampToVisibleArea];
     self.isApplyingSavedPosition = NO;
+    [self snapBubbleToNearestEdge];
   } else {
     CGFloat y = self.superview.bounds.size.height * 0.30;
     self.center = CGPointMake(self.superview.bounds.size.width - kBubbleD / 2.0 - kEdge, y);
