@@ -30,8 +30,8 @@ static const CGFloat kEdge = 5.0;
 @property(nonatomic, assign) BOOL running;
 @property(nonatomic, assign) CGFloat speed;
 @property(nonatomic, assign) CGPoint dragStartCenter;
-@property(nonatomic, assign) CGPoint bubbleCenterBeforeExpand;
-@property(nonatomic, assign) BOOL hasBubbleCenterBeforeExpand;
+@property(nonatomic, weak) UIView *dragTarget;
+@property(nonatomic, assign) NSUInteger transitionGeneration;
 @property(nonatomic, assign) BOOL restoredSavedPosition;
 @property(nonatomic, assign) BOOL isApplyingSavedPosition;
 @property(nonatomic, strong) UIView *bubble;
@@ -61,9 +61,14 @@ static const CGFloat kEdge = 5.0;
 }
 
 - (LuckySpeederView *)initWithSize:(CGSize)size {
-  self = [super initWithFrame:CGRectMake((size.width - kBubbleD) / 2.0, (size.height - kBubbleD) / 2.0, kBubbleD, kBubbleD)];
+  // This view is a full-window transparent container. The bubble and the
+  // card are independent subviews with their own positions, so the bubble
+  // can stay visible (and tappable) while the card is open. hitTest below
+  // lets every touch outside the bubble/card fall through to the game.
+  self = [super initWithFrame:CGRectMake(0, 0, size.width, size.height)];
   if (!self) return nil;
   self.backgroundColor = UIColor.clearColor;
+  self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
   NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
   double savedSpeed = [defaults doubleForKey:@"LuckySpeeder.savedSpeed"];
   self.speed = (savedSpeed >= 0.1 && savedSpeed <= 999.0) ? savedSpeed : 5.0;
@@ -78,6 +83,30 @@ static const CGFloat kEdge = 5.0;
   return self;
 }
 
+// The container covers the whole window, so only the bubble and the open
+// card may claim touches; everything else belongs to the game underneath.
+// The bubble is checked first so it stays tappable even if the card is
+// dragged underneath it.
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+  if (self.hidden || self.alpha < 0.01) return nil;
+  if (!self.bubble.hidden && CGRectContainsPoint(self.bubble.frame, point)) {
+    return [self.bubble hitTest:[self convertPoint:point toView:self.bubble] withEvent:event] ?: self.bubble;
+  }
+  if (self.expanded && !self.card.hidden && CGRectContainsPoint(self.card.frame, point)) {
+    return [self.card hitTest:[self convertPoint:point toView:self.card] withEvent:event];
+  }
+  return nil;
+}
+
+- (void)layoutSubviews {
+  [super layoutSubviews];
+  // Keep both pieces on screen across rotation / window size changes.
+  if (self.restoredSavedPosition) {
+    [self clampViewToVisibleArea:self.bubble];
+    [self clampViewToVisibleArea:self.card];
+  }
+}
+
 - (UIButton *)circleButton:(NSString *)symbol diameter:(CGFloat)diameter {
   UIButton *button = [UIButton buttonWithType:UIButtonTypeCustom];
   button.backgroundColor = [UIColor colorWithWhite:1 alpha:0.09];
@@ -89,7 +118,7 @@ static const CGFloat kEdge = 5.0;
 }
 
 - (void)buildBubble {
-  self.bubble = [[UIView alloc] initWithFrame:self.bounds];
+  self.bubble = [[UIView alloc] initWithFrame:CGRectMake(0, 0, kBubbleD, kBubbleD)];
   self.bubble.backgroundColor = [UIColor colorWithRed:0.07 green:0.10 blue:0.14 alpha:0.94];
   self.bubble.layer.cornerRadius = kBubbleD / 2;
   self.bubble.layer.borderWidth = 1;
@@ -110,7 +139,7 @@ static const CGFloat kEdge = 5.0;
   UIPanGestureRecognizer *bubblePan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handleBubblePan:)];
   bubblePan.cancelsTouchesInView = NO;
   [self.bubble addGestureRecognizer:bubblePan];
-  UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(expand)];
+  UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(toggleCard)];
   [tap requireGestureRecognizerToFail:bubblePan];
   [self.bubble addGestureRecognizer:tap];
   [self addSubview:self.bubble];
@@ -118,6 +147,7 @@ static const CGFloat kEdge = 5.0;
 
 - (void)buildCard {
   self.card = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterialDark]];
+  self.card.frame = CGRectMake(0, 0, kCardW, kCardH);
   self.card.hidden = YES;
   self.card.layer.cornerRadius = 19;
   self.card.layer.masksToBounds = YES;
@@ -253,65 +283,76 @@ static const CGFloat kEdge = 5.0;
   [super didMoveToSuperview];
   if (!self.superview || self.restoredSavedPosition) return;
   self.restoredSavedPosition = YES;
+  // Match the window exactly; subview positions below are in window
+  // coordinates. Bubble and card positions restore independently.
+  self.frame = self.superview.bounds;
   NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+  self.isApplyingSavedPosition = YES;
   if ([defaults objectForKey:@"LuckySpeeder.positionX"] && [defaults objectForKey:@"LuckySpeeder.positionY"]) {
-    CGFloat x = [defaults doubleForKey:@"LuckySpeeder.positionX"];
-    CGFloat y = [defaults doubleForKey:@"LuckySpeeder.positionY"];
-    self.isApplyingSavedPosition = YES;
-    self.center = CGPointMake(x * self.superview.bounds.size.width, y * self.superview.bounds.size.height);
-    [self clampToVisibleArea];
-    self.isApplyingSavedPosition = NO;
-    [self snapBubbleToNearestEdge];
+    self.bubble.center = CGPointMake([defaults doubleForKey:@"LuckySpeeder.positionX"] * self.bounds.size.width,
+                                     [defaults doubleForKey:@"LuckySpeeder.positionY"] * self.bounds.size.height);
   } else {
-    CGFloat y = self.superview.bounds.size.height * 0.30;
-    self.center = CGPointMake(self.superview.bounds.size.width - kBubbleD / 2.0 - kEdge, y);
-    [self clampToVisibleArea];
-    [self snapBubbleToNearestEdge];
+    self.bubble.center = CGPointMake(self.bounds.size.width - kBubbleD / 2.0 - kEdge,
+                                     self.bounds.size.height * 0.30);
   }
+  if ([defaults objectForKey:@"LuckySpeeder.cardPositionX"] && [defaults objectForKey:@"LuckySpeeder.cardPositionY"]) {
+    self.card.center = CGPointMake([defaults doubleForKey:@"LuckySpeeder.cardPositionX"] * self.bounds.size.width,
+                                   [defaults doubleForKey:@"LuckySpeeder.cardPositionY"] * self.bounds.size.height);
+  } else {
+    self.card.center = CGPointMake(self.bounds.size.width / 2.0, self.bounds.size.height / 2.0);
+  }
+  [self clampViewToVisibleArea:self.bubble];
+  [self clampViewToVisibleArea:self.card];
+  self.isApplyingSavedPosition = NO;
+  [self bringSubviewToFront:self.bubble];
+  [self snapBubbleToNearestEdge];
 }
 
 - (void)savePosition {
   if (!self.superview || self.isApplyingSavedPosition) return;
-  CGSize size = self.superview.bounds.size;
+  CGSize size = self.bounds.size;
   if (size.width <= 0 || size.height <= 0) return;
-  [NSUserDefaults.standardUserDefaults setDouble:self.center.x / size.width forKey:@"LuckySpeeder.positionX"];
-  [NSUserDefaults.standardUserDefaults setDouble:self.center.y / size.height forKey:@"LuckySpeeder.positionY"];
+  [NSUserDefaults.standardUserDefaults setDouble:self.bubble.center.x / size.width forKey:@"LuckySpeeder.positionX"];
+  [NSUserDefaults.standardUserDefaults setDouble:self.bubble.center.y / size.height forKey:@"LuckySpeeder.positionY"];
 }
 
 - (void)saveCardPosition {
   if (!self.superview || !self.expanded) return;
-  CGSize size = self.superview.bounds.size;
+  CGSize size = self.bounds.size;
   if (size.width <= 0 || size.height <= 0) return;
-  [NSUserDefaults.standardUserDefaults setDouble:self.center.x / size.width forKey:@"LuckySpeeder.cardPositionX"];
-  [NSUserDefaults.standardUserDefaults setDouble:self.center.y / size.height forKey:@"LuckySpeeder.cardPositionY"];
+  [NSUserDefaults.standardUserDefaults setDouble:self.card.center.x / size.width forKey:@"LuckySpeeder.cardPositionX"];
+  [NSUserDefaults.standardUserDefaults setDouble:self.card.center.y / size.height forKey:@"LuckySpeeder.cardPositionY"];
+}
+
+// Tapping the bubble toggles the card; the bubble itself never disappears.
+- (void)toggleCard {
+  if (self.expanded) {
+    [self collapse];
+  } else {
+    [self expand];
+  }
 }
 
 - (void)expand {
   if (self.expanded) return;
-  self.bubbleCenterBeforeExpand = self.center;
-  self.hasBubbleCenterBeforeExpand = YES;
   self.expanded = YES;
+  NSUInteger generation = ++self.transitionGeneration;
   [self layoutCard];
+  [self clampViewToVisibleArea:self.card];
   self.card.hidden = NO;
   self.card.alpha = 0;
-  self.card.frame = CGRectMake(0, 0, kBubbleD, kBubbleD);
-  self.bubble.hidden = YES;
+  self.card.transform = CGAffineTransformMakeScale(0.85, 0.85);
+  // Keep the bubble above the card so it stays visible and tappable even
+  // when the card is dragged underneath it.
+  [self bringSubviewToFront:self.bubble];
 
-  NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
-  if ([defaults objectForKey:@"LuckySpeeder.cardPositionX"] && [defaults objectForKey:@"LuckySpeeder.cardPositionY"]) {
-    self.center = CGPointMake([defaults doubleForKey:@"LuckySpeeder.cardPositionX"] * self.superview.bounds.size.width,
-                              [defaults doubleForKey:@"LuckySpeeder.cardPositionY"] * self.superview.bounds.size.height);
-  } else {
-    self.center = CGPointMake(self.superview.bounds.size.width / 2.0, self.superview.bounds.size.height / 2.0);
-  }
-
-  [UIView animateWithDuration:0.24 delay:0 usingSpringWithDamping:0.88 initialSpringVelocity:0.4 options:UIViewAnimationOptionAllowUserInteraction animations:^{
-    self.bounds = CGRectMake(0, 0, kCardW, kCardH);
-    self.card.frame = self.bounds;
+  [UIView animateWithDuration:0.24 delay:0 usingSpringWithDamping:0.88 initialSpringVelocity:0.4 options:UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionBeginFromCurrentState animations:^{
     self.card.alpha = 1;
-    [self clampToVisibleArea];
+    self.card.transform = CGAffineTransformIdentity;
   } completion:^(BOOL finished) {
-    [self clampToVisibleArea];
+    // Ignore completions from a superseded expand/collapse (rapid taps).
+    if (generation != self.transitionGeneration || !self.expanded) return;
+    [self clampViewToVisibleArea:self.card];
     [self saveCardPosition];
   }];
 }
@@ -320,50 +361,41 @@ static const CGFloat kEdge = 5.0;
   if (!self.expanded) return;
   [self saveCardPosition];
   self.expanded = NO;
-  self.bubble.hidden = NO;
-  self.bubble.alpha = 0;
-  CGPoint restoreCenter = self.hasBubbleCenterBeforeExpand ? self.bubbleCenterBeforeExpand : self.center;
-  [UIView animateWithDuration:0.20 animations:^{
-    self.bounds = CGRectMake(0, 0, kBubbleD, kBubbleD);
-    self.center = restoreCenter;
-    self.card.frame = self.bounds;
+  NSUInteger generation = ++self.transitionGeneration;
+  [UIView animateWithDuration:0.20 delay:0 options:UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionBeginFromCurrentState animations:^{
     self.card.alpha = 0;
-    self.bubble.frame = self.bounds;
-    self.bubble.alpha = 1;
+    self.card.transform = CGAffineTransformMakeScale(0.85, 0.85);
   } completion:^(BOOL finished) {
+    if (generation != self.transitionGeneration || self.expanded) return;
     self.card.hidden = YES;
-    self.hasBubbleCenterBeforeExpand = NO;
-    [self savePosition];
+    self.card.transform = CGAffineTransformIdentity;
   }];
 }
 
-- (void)clampToVisibleArea {
-  if (!self.superview) return;
-  UIEdgeInsets safe = self.superview.safeAreaInsets;
-  CGFloat hw = self.bounds.size.width / 2, hh = self.bounds.size.height / 2;
-  CGPoint c = self.center;
-  c.x = MAX(hw + kEdge, MIN(c.x, self.superview.bounds.size.width - hw - kEdge));
-  c.y = MAX(hh + safe.top + 4, MIN(c.y, self.superview.bounds.size.height - hh - safe.bottom - 4));
-  self.center = c;
+- (void)clampViewToVisibleArea:(UIView *)view {
+  UIEdgeInsets safe = self.safeAreaInsets;
+  CGFloat hw = view.bounds.size.width / 2, hh = view.bounds.size.height / 2;
+  CGPoint c = view.center;
+  c.x = MAX(hw + kEdge, MIN(c.x, self.bounds.size.width - hw - kEdge));
+  c.y = MAX(hh + safe.top + 4, MIN(c.y, self.bounds.size.height - hh - safe.bottom - 4));
+  view.center = c;
 }
 
-- (void)moveWithPan:(UIPanGestureRecognizer *)gesture snapToEdge:(BOOL)snap {
-  if (!self.superview) return;
-  if (gesture.state == UIGestureRecognizerStateBegan) self.dragStartCenter = self.center;
+- (void)moveView:(UIView *)view withPan:(UIPanGestureRecognizer *)gesture snapToEdge:(BOOL)snap {
+  if (gesture.state == UIGestureRecognizerStateBegan) {
+    self.dragTarget = view;
+    self.dragStartCenter = view.center;
+  }
+  if (self.dragTarget != view) return;
   if (gesture.state != UIGestureRecognizerStateChanged &&
       gesture.state != UIGestureRecognizerStateEnded &&
       gesture.state != UIGestureRecognizerStateCancelled) return;
-  CGPoint t = [gesture translationInView:self.superview];
-  CGFloat hw = self.bounds.size.width / 2, hh = self.bounds.size.height / 2;
-  CGFloat maxX = self.superview.bounds.size.width - hw - kEdge;
-  CGFloat maxY = self.superview.bounds.size.height - hh - self.superview.safeAreaInsets.bottom - 4;
-  CGFloat minY = hh + self.superview.safeAreaInsets.top + 4;
-  CGPoint c = CGPointMake(self.dragStartCenter.x + t.x, self.dragStartCenter.y + t.y);
-  c.x = MAX(hw + kEdge, MIN(c.x, maxX));
-  c.y = MAX(minY, MIN(c.y, maxY));
-  self.center = c;
+  CGPoint t = [gesture translationInView:self];
+  view.center = CGPointMake(self.dragStartCenter.x + t.x, self.dragStartCenter.y + t.y);
+  [self clampViewToVisibleArea:view];
   if (gesture.state == UIGestureRecognizerStateEnded ||
       gesture.state == UIGestureRecognizerStateCancelled) {
+    self.dragTarget = nil;
     if (snap) {
       [self snapBubbleToNearestEdge];
     } else {
@@ -373,22 +405,21 @@ static const CGFloat kEdge = 5.0;
 }
 
 - (void)handleBubblePan:(UIPanGestureRecognizer *)gesture {
-  [self moveWithPan:gesture snapToEdge:YES];
+  [self moveView:self.bubble withPan:gesture snapToEdge:YES];
 }
 
 - (void)handleCardPan:(UIPanGestureRecognizer *)gesture {
-  [self moveWithPan:gesture snapToEdge:NO];
+  [self moveView:self.card withPan:gesture snapToEdge:NO];
 }
 
 - (void)snapBubbleToNearestEdge {
-  if (!self.superview) return;
-  CGFloat half = self.bounds.size.width / 2;
+  CGFloat half = kBubbleD / 2;
   CGFloat left = half + kEdge;
-  CGFloat right = self.superview.bounds.size.width - half - kEdge;
-  CGPoint target = self.center;
-  target.x = (target.x < self.superview.bounds.size.width / 2) ? left : right;
+  CGFloat right = self.bounds.size.width - half - kEdge;
+  CGPoint target = self.bubble.center;
+  target.x = (target.x < self.bounds.size.width / 2) ? left : right;
   [UIView animateWithDuration:0.20 delay:0 options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction animations:^{
-    self.center = target;
+    self.bubble.center = target;
   } completion:^(BOOL finished) {
     [self savePosition];
   }];
@@ -415,9 +446,32 @@ static const CGFloat kEdge = 5.0;
   [self setSpeedValue:LSPresets()[sender.tag].doubleValue];
 }
 
-- (CGFloat)tapAdjustmentStep { return self.speed <= 1.0 ? 0.1 : 1.0; }
-- (void)minusTapped { [self setSpeedValue:self.speed - [self tapAdjustmentStep]]; }
-- (void)plusTapped { [self setSpeedValue:self.speed + [self tapAdjustmentStep]]; }
+// Speeds form a ladder and +/- move to the neighbouring rung, so one step
+// up followed by one step down always returns to the starting value
+// (previously 1.1x minus dropped straight to 0.1x). Tap ladder: 0.1 steps
+// up to 2x, then 1 steps. Long-press ladder is coarser: 0.1 to 2x, 0.5 to
+// 10x, 2 to 100x, then 10. Custom values snap to the next rung.
+- (CGFloat)speedBySteppingDirection:(CGFloat)direction repeat:(BOOL)repeat {
+  const double eps = 1e-6;
+  double s = self.speed;
+  double next;
+  if (direction > 0) {
+    if (s < 2.0 - eps) next = (floor((s + eps) * 10.0) + 1.0) / 10.0;
+    else if (!repeat) next = floor(s + eps) + 1.0;
+    else if (s < 10.0 - eps) next = (floor((s + eps) * 2.0) + 1.0) / 2.0;
+    else if (s < 100.0 - eps) next = floor((s + eps) / 2.0) * 2.0 + 2.0;
+    else next = floor((s + eps) / 10.0) * 10.0 + 10.0;
+  } else {
+    if (s <= 2.0 + eps) next = (ceil((s - eps) * 10.0) - 1.0) / 10.0;
+    else if (!repeat) next = ceil(s - eps) - 1.0;
+    else if (s <= 10.0 + eps) next = (ceil((s - eps) * 2.0) - 1.0) / 2.0;
+    else if (s <= 100.0 + eps) next = ceil((s - eps) / 2.0) * 2.0 - 2.0;
+    else next = ceil((s - eps) / 10.0) * 10.0 - 10.0;
+  }
+  return (CGFloat)(round(next * 10.0) / 10.0);
+}
+- (void)minusTapped { [self setSpeedValue:[self speedBySteppingDirection:-1 repeat:NO]]; }
+- (void)plusTapped { [self setSpeedValue:[self speedBySteppingDirection:1 repeat:NO]]; }
 - (void)resetTapped { [self setSpeedValue:1.0]; }
 
 - (void)addRepeatGestureToButton:(UIButton *)button direction:(CGFloat)direction {
@@ -445,8 +499,7 @@ static const CGFloat kEdge = 5.0;
 }
 
 - (void)repeatSpeedStep {
-  CGFloat step = (self.speed <= 1.0) ? 0.1 : ((self.speed >= 100.0) ? 10.0 : ((self.speed >= 10.0) ? 2.0 : 0.5));
-  [self setSpeedValue:self.speed + self.repeatDirection * step];
+  [self setSpeedValue:[self speedBySteppingDirection:self.repeatDirection repeat:YES]];
 }
 
 - (BOOL)isGestureProtectionEnabled {

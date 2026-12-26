@@ -46,8 +46,13 @@ static int (*original_gettimeofday)(struct timeval *, void *) = NULL;
 // The game derives gesture velocity from time deltas. Scaling those deltas
 // makes swipes/scrolls feel dead at high multipliers, so while a drag is in
 // progress we keep the delta unscaled and only carry the virtual clock
-// forward by real time. The clock never jumps backwards.
+// forward by real time. While running, the clock never jumps backwards;
+// only reset_gettimeofday() resynchronises it to real time (see below).
 static int my_gettimeofday(struct timeval *tv, struct timezone *tz) {
+  // gettimeofday(NULL, &tz) is a legal call: only the timezone is wanted.
+  // Pass it straight through without touching the virtual clock.
+  if (!tv) return original_gettimeofday(tv, tz);
+
   os_unfair_lock_lock(&gettimeofday_lock);
   int ret = original_gettimeofday(tv, tz);
   if (!ret) {
@@ -59,7 +64,20 @@ static int my_gettimeofday(struct timeval *tv, struct timezone *tz) {
     } else {
       int64_t delta = now_us - gettimeofday_real_last_us;
       if (delta < 0) delta = 0;
-      if (delta > 10 * USec_Scale) delta = 10 * USec_Scale; // guard against stalls
+
+      if (delta > 10 * USec_Scale) {
+        // Long gap with no calls: the app was backgrounded or suspended.
+        // Advance the virtual clock by the real elapsed time at 1x so it
+        // keeps up with wall-clock time instead of falling minutes behind.
+        // The multiplier then ramps back up smoothly from 1x.
+        gettimeofday_virtual_us += delta;
+        gettimeofday_cur_speed = 1.0;
+        gettimeofday_real_last_us = now_us;
+        tv->tv_sec = (time_t)(gettimeofday_virtual_us / USec_Scale);
+        tv->tv_usec = (suseconds_t)(gettimeofday_virtual_us % USec_Scale);
+        os_unfair_lock_unlock(&gettimeofday_lock);
+        return ret;
+      }
 
       double target = gettimeofday_speed;
       int inputGraceActive = gettimeofday_pause_until_us && now_us <= gettimeofday_pause_until_us;
@@ -100,7 +118,21 @@ void set_gettimeofday(float value) {
   os_unfair_lock_unlock(&gettimeofday_lock);
 }
 
-void reset_gettimeofday(void) { set_gettimeofday(1.0); }
+void reset_gettimeofday(void) {
+  os_unfair_lock_lock(&gettimeofday_lock);
+  gettimeofday_speed = 1.0;
+  gettimeofday_cur_speed = 1.0;
+  gettimeofday_pause_until_us = 0;
+  // Resynchronise with real time: drop the accumulated offset instead of
+  // keeping it forever. Zeroing the state makes the next call initialise
+  // the virtual clock from the real clock, so after stopping, timestamps
+  // jump back to real wall-clock time (they can move backwards relative to
+  // the accelerated clock). That is intentional: a stopped speeder must
+  // not leave the game's clock permanently ahead of real time.
+  gettimeofday_real_last_us = 0;
+  gettimeofday_virtual_us = 0;
+  os_unfair_lock_unlock(&gettimeofday_lock);
+}
 
 void set_input_pause(void) {
   if (!original_gettimeofday) return; // hook not installed, nothing to do

@@ -99,6 +99,8 @@ typedef NS_ENUM(NSInteger, LSSpeedControllerError) {
     @synchronized (self) {
         if (self.state == LSSpeedControllerStateRunning ||
             self.state == LSSpeedControllerStateError) {
+            // resetHook also resynchronises the virtual clock to real
+            // time, dropping any accumulated offset (see LuckySpeeder.c).
             resetHook();
         }
         self.state = LSSpeedControllerStateStopped;
