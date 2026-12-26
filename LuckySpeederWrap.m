@@ -11,3 +11,11 @@ void resetHook(void) {
 void updateSpeed(float value) {
     set_gettimeofday(value);
 }
+
+double clockOffsetSeconds(void) {
+    return gettimeofday_offset_seconds();
+}
+
+void resyncClock(void) {
+    resync_gettimeofday();
+}

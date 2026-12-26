@@ -42,6 +42,7 @@ static int64_t gettimeofday_pause_until_us = 0; // real timestamp until which we
 static os_unfair_lock gettimeofday_lock = OS_UNFAIR_LOCK_INIT;
 
 static int (*original_gettimeofday)(struct timeval *, void *) = NULL;
+static int gettimeofday_hook_installed = 0;
 
 // The game derives gesture velocity from time deltas. Scaling those deltas
 // makes swipes/scrolls feel dead at high multipliers, so while a drag is in
@@ -106,10 +107,25 @@ static int my_gettimeofday(struct timeval *tv, struct timezone *tz) {
 }
 
 int hook_gettimeofday(void) {
-  if (original_gettimeofday) return 0;
+  if (gettimeofday_hook_installed) return 0;
 
+  // fishhook can report success even when the symbol was not found or the
+  // GOT page could not be made writable, and it may still have written
+  // original_gettimeofday. Validate the result instead of trusting the
+  // return code, otherwise the UI shows "running" while the multiplier
+  // silently does nothing. On failure clear the state so a later start
+  // can retry instead of being blocked by a stale original pointer.
+  original_gettimeofday = NULL;
   struct rebinding rebindings = { "gettimeofday", my_gettimeofday, (void *)&original_gettimeofday };
-  return rebind_symbols(&rebindings, 1);
+  int result = rebind_symbols(&rebindings, 1);
+  if (result != 0 || !original_gettimeofday ||
+      original_gettimeofday == my_gettimeofday) {
+    original_gettimeofday = NULL;
+    gettimeofday_hook_installed = 0;
+    return result != 0 ? result : -1;
+  }
+  gettimeofday_hook_installed = 1;
+  return 0;
 }
 
 void set_gettimeofday(float value) {
@@ -129,6 +145,34 @@ void reset_gettimeofday(void) {
   // jump back to real wall-clock time (they can move backwards relative to
   // the accelerated clock). That is intentional: a stopped speeder must
   // not leave the game's clock permanently ahead of real time.
+  gettimeofday_real_last_us = 0;
+  gettimeofday_virtual_us = 0;
+  os_unfair_lock_unlock(&gettimeofday_lock);
+}
+
+// Offset of the virtual clock against real time, in seconds (positive:
+// virtual clock is ahead). Measured at the last gettimeofday call, which
+// is where the virtual clock was last advanced. Returns 0 before the
+// clock has initialised.
+double gettimeofday_offset_seconds(void) {
+  os_unfair_lock_lock(&gettimeofday_lock);
+  double offset = 0;
+  if (gettimeofday_real_last_us != 0) {
+    offset = (double)(gettimeofday_virtual_us - gettimeofday_real_last_us) /
+             (double)USec_Scale;
+  }
+  os_unfair_lock_unlock(&gettimeofday_lock);
+  return offset;
+}
+
+// Manually resynchronise the virtual clock to real time while keeping the
+// selected multiplier running (unlike reset_gettimeofday, which also
+// returns the speed to 1x). Zeroing the state makes the next call
+// initialise from the real clock; the multiplier then ramps back up.
+void resync_gettimeofday(void) {
+  os_unfair_lock_lock(&gettimeofday_lock);
+  gettimeofday_cur_speed = 1.0;
+  gettimeofday_pause_until_us = 0;
   gettimeofday_real_last_us = 0;
   gettimeofday_virtual_us = 0;
   os_unfair_lock_unlock(&gettimeofday_lock);

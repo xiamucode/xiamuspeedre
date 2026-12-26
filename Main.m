@@ -180,19 +180,38 @@ static void injectLuckySpeederView(void) {
     luckyspeederview = [[LuckySpeederView alloc] initWithSize:keyWindow.bounds.size];
   });
 
-  if (!luckyspeederview.superview) {
+  // Migrate the overlay when the key window changes (multi-scene apps,
+  // popup windows): it must live in the current key window, not stay
+  // behind in whichever window it was first injected into. Rotation /
+  // size changes within a window are handled by the view's
+  // layoutSubviews clamping.
+  if (luckyspeederview.superview != keyWindow) {
+    [luckyspeederview removeFromSuperview];
+    luckyspeederview.frame = keyWindow.bounds;
     [keyWindow addSubview:luckyspeederview];
     [keyWindow bringSubviewToFront:luckyspeederview];
   }
 }
 
 static id activeObserver;
+static id keyWindowObserver;
 
 static void UIApplicationDidFinishLaunching(CFNotificationCenterRef center, void *observer, CFStringRef name, const void *object, CFDictionaryRef userInfo) {
   dispatch_async(dispatch_get_main_queue(), ^{
     if (!activeObserver) {
       activeObserver = [[NSNotificationCenter defaultCenter]
           addObserverForName:UIApplicationDidBecomeActiveNotification
+                      object:nil
+                       queue:[NSOperationQueue mainQueue]
+                  usingBlock:^(NSNotification *notification) {
+        injectLuckySpeederView();
+      }];
+    }
+    if (!keyWindowObserver) {
+      // A new key window (scene switch, popup window) should pull the
+      // overlay over immediately, not only on the next activation.
+      keyWindowObserver = [[NSNotificationCenter defaultCenter]
+          addObserverForName:UIWindowDidBecomeKeyNotification
                       object:nil
                        queue:[NSOperationQueue mainQueue]
                   usingBlock:^(NSNotification *notification) {

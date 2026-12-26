@@ -17,6 +17,10 @@ typedef NS_ENUM(NSInteger, LSSpeedControllerState) {
 - (BOOL)startWithSpeed:(double)speed error:(NSError * _Nullable * _Nullable)error;
 - (BOOL)setSpeed:(double)speed error:(NSError * _Nullable * _Nullable)error;
 - (void)stop;
+// Virtual clock offset against real time in seconds (positive = ahead).
+- (double)clockOffsetSeconds;
+// Resynchronise the virtual clock to real time, keeping the multiplier.
+- (void)resyncClock;
 
 @end
 

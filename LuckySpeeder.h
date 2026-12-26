@@ -36,6 +36,12 @@ void set_gettimeofday(float value);
 
 void reset_gettimeofday(void);
 
+// Virtual clock offset against real time in seconds (positive = ahead).
+double gettimeofday_offset_seconds(void);
+
+// Resynchronise the virtual clock to real time, keeping the multiplier.
+void resync_gettimeofday(void);
+
 // While a finger is dragging on screen, drop the time scaling to 1x for a
 // short window so the game's touch velocity math stays correct.
 void set_input_pause(void);

@@ -16,13 +16,13 @@ in the Software without restriction, including without warranty of any kind.
 static NSArray<NSNumber *> *LSPresets(void) {
   static NSArray<NSNumber *> *values;
   static dispatch_once_t once;
-  dispatch_once(&once, ^{ values = @[ @1.5, @2, @3, @5, @10, @20 ]; });
+  dispatch_once(&once, ^{ values = @[ @0.5, @1, @2, @5, @10 ]; });
   return values;
 }
 
 static const CGFloat kBubbleD = 30.0;
 static const CGFloat kCardW = 232.0;
-static const CGFloat kCardH = 164.0;
+static const CGFloat kCardH = 196.0;
 static const CGFloat kEdge = 5.0;
 
 @interface LuckySpeederView ()
@@ -32,8 +32,7 @@ static const CGFloat kEdge = 5.0;
 @property(nonatomic, assign) CGPoint dragStartCenter;
 @property(nonatomic, weak) UIView *dragTarget;
 @property(nonatomic, assign) NSUInteger transitionGeneration;
-@property(nonatomic, assign) BOOL restoredSavedPosition;
-@property(nonatomic, assign) BOOL isApplyingSavedPosition;
+@property(nonatomic, assign) BOOL didPlaceInitialPosition;
 @property(nonatomic, strong) UIView *bubble;
 @property(nonatomic, strong) UILabel *bubbleLabel;
 @property(nonatomic, strong) UIVisualEffectView *card;
@@ -48,6 +47,10 @@ static const CGFloat kEdge = 5.0;
 @property(nonatomic, strong) UILabel *valueLabel;
 @property(nonatomic, strong) UIButton *customButton;
 @property(nonatomic, strong) UIButton *gestureProtectionButton;
+@property(nonatomic, strong) UILabel *offsetLabel;
+@property(nonatomic, strong) UIButton *syncButton;
+@property(nonatomic, strong) NSTimer *offsetTimer;
+@property(nonatomic, assign) BOOL hookFailed;
 @property(nonatomic, strong) NSTimer *repeatTimer;
 @property(nonatomic, assign) CGFloat repeatDirection;
 @property(nonatomic, assign) BOOL temporarilyPausedForBackground;
@@ -57,6 +60,7 @@ static const CGFloat kEdge = 5.0;
 
 - (void)dealloc {
   [self.repeatTimer invalidate];
+  [self.offsetTimer invalidate];
   [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
@@ -101,7 +105,7 @@ static const CGFloat kEdge = 5.0;
 - (void)layoutSubviews {
   [super layoutSubviews];
   // Keep both pieces on screen across rotation / window size changes.
-  if (self.restoredSavedPosition) {
+  if (self.didPlaceInitialPosition) {
     [self clampViewToVisibleArea:self.bubble];
     [self clampViewToVisibleArea:self.card];
   }
@@ -142,6 +146,15 @@ static const CGFloat kEdge = 5.0;
   UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(toggleCard)];
   [tap requireGestureRecognizerToFail:bubblePan];
   [self.bubble addGestureRecognizer:tap];
+  // Double-tap resets to 1x. The single tap is deliberately NOT made to
+  // wait for the double tap to fail: that would delay every panel
+  // open/close by ~0.3s. Instead a double tap toggles the card twice
+  // (open+close or close+open, net state unchanged, brief flicker) and
+  // then resets the speed.
+  UITapGestureRecognizer *doubleTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(bubbleDoubleTapped)];
+  doubleTap.numberOfTapsRequired = 2;
+  [doubleTap requireGestureRecognizerToFail:bubblePan];
+  [self.bubble addGestureRecognizer:doubleTap];
   [self addSubview:self.bubble];
 }
 
@@ -234,6 +247,21 @@ static const CGFloat kEdge = 5.0;
   [self addPressFeedbackToControl:self.customButton];
   [host addSubview:self.customButton];
 
+  self.offsetLabel = [[UILabel alloc] init];
+  self.offsetLabel.font = [UIFont monospacedDigitSystemFontOfSize:10 weight:UIFontWeightMedium];
+  self.offsetLabel.textColor = [UIColor colorWithWhite:1 alpha:0.72];
+  [host addSubview:self.offsetLabel];
+
+  self.syncButton = [UIButton buttonWithType:UIButtonTypeSystem];
+  self.syncButton.backgroundColor = [UIColor colorWithWhite:1 alpha:0.09];
+  self.syncButton.layer.cornerRadius = 8;
+  self.syncButton.titleLabel.font = [UIFont systemFontOfSize:11 weight:UIFontWeightSemibold];
+  [self.syncButton setTitle:@"同步时钟" forState:UIControlStateNormal];
+  [self.syncButton setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+  [self.syncButton addTarget:self action:@selector(syncClockTapped) forControlEvents:UIControlEventTouchUpInside];
+  [self addPressFeedbackToControl:self.syncButton];
+  [host addSubview:self.syncButton];
+
   self.gestureProtectionButton = [UIButton buttonWithType:UIButtonTypeSystem];
   self.gestureProtectionButton.titleLabel.font = [UIFont systemFontOfSize:9 weight:UIFontWeightMedium];
   [self.gestureProtectionButton setTitleColor:[UIColor colorWithWhite:1 alpha:0.72] forState:UIControlStateNormal];
@@ -248,7 +276,7 @@ static const CGFloat kEdge = 5.0;
   self.statusLabel.frame = CGRectMake(w - 82, 7, 43, 15);
   self.collapseButton.frame = CGRectMake(w - pad - 20, 5, 20, 20);
 
-  CGFloat gap = 4, chipW = (w - pad * 2 - gap * 5) / 6.0;
+  CGFloat gap = 4, chipW = (w - pad * 2 - gap * (self.chips.count - 1)) / self.chips.count;
   for (NSUInteger i = 0; i < self.chips.count; i++) {
     self.chips[i].frame = CGRectMake(pad + i * (chipW + gap), 27, chipW, 22);
   }
@@ -259,7 +287,9 @@ static const CGFloat kEdge = 5.0;
   self.playButton.frame = CGRectMake(w - pad - 32, 54, 32, 32);
   self.valueLabel.frame = CGRectMake(124, 53, w - 124 - 49, 34);
   self.customButton.frame = CGRectMake(pad, 94, w - pad * 2, 27);
-  self.gestureProtectionButton.frame = CGRectMake(pad, 124, w - pad * 2, 22);
+  self.offsetLabel.frame = CGRectMake(pad, 126, w - pad * 2 - 76, 24);
+  self.syncButton.frame = CGRectMake(w - pad - 72, 126, 72, 24);
+  self.gestureProtectionButton.frame = CGRectMake(pad, 156, w - pad * 2, 22);
 }
 
 - (void)addPressFeedbackToControl:(UIControl *)control {
@@ -281,47 +311,20 @@ static const CGFloat kEdge = 5.0;
 
 - (void)didMoveToSuperview {
   [super didMoveToSuperview];
-  if (!self.superview || self.restoredSavedPosition) return;
-  self.restoredSavedPosition = YES;
+  if (!self.superview || self.didPlaceInitialPosition) return;
+  self.didPlaceInitialPosition = YES;
   // Match the window exactly; subview positions below are in window
-  // coordinates. Bubble and card positions restore independently.
+  // coordinates. Positions are session-only: every fresh injection (game
+  // restart) starts from these defaults instead of restoring the last
+  // dragged position. The saved speed still persists across restarts.
   self.frame = self.superview.bounds;
-  NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
-  self.isApplyingSavedPosition = YES;
-  if ([defaults objectForKey:@"LuckySpeeder.positionX"] && [defaults objectForKey:@"LuckySpeeder.positionY"]) {
-    self.bubble.center = CGPointMake([defaults doubleForKey:@"LuckySpeeder.positionX"] * self.bounds.size.width,
-                                     [defaults doubleForKey:@"LuckySpeeder.positionY"] * self.bounds.size.height);
-  } else {
-    self.bubble.center = CGPointMake(self.bounds.size.width - kBubbleD / 2.0 - kEdge,
-                                     self.bounds.size.height * 0.30);
-  }
-  if ([defaults objectForKey:@"LuckySpeeder.cardPositionX"] && [defaults objectForKey:@"LuckySpeeder.cardPositionY"]) {
-    self.card.center = CGPointMake([defaults doubleForKey:@"LuckySpeeder.cardPositionX"] * self.bounds.size.width,
-                                   [defaults doubleForKey:@"LuckySpeeder.cardPositionY"] * self.bounds.size.height);
-  } else {
-    self.card.center = CGPointMake(self.bounds.size.width / 2.0, self.bounds.size.height / 2.0);
-  }
+  self.bubble.center = CGPointMake(self.bounds.size.width - kBubbleD / 2.0 - kEdge,
+                                   self.bounds.size.height * 0.30);
+  self.card.center = CGPointMake(self.bounds.size.width / 2.0, self.bounds.size.height / 2.0);
   [self clampViewToVisibleArea:self.bubble];
   [self clampViewToVisibleArea:self.card];
-  self.isApplyingSavedPosition = NO;
   [self bringSubviewToFront:self.bubble];
   [self snapBubbleToNearestEdge];
-}
-
-- (void)savePosition {
-  if (!self.superview || self.isApplyingSavedPosition) return;
-  CGSize size = self.bounds.size;
-  if (size.width <= 0 || size.height <= 0) return;
-  [NSUserDefaults.standardUserDefaults setDouble:self.bubble.center.x / size.width forKey:@"LuckySpeeder.positionX"];
-  [NSUserDefaults.standardUserDefaults setDouble:self.bubble.center.y / size.height forKey:@"LuckySpeeder.positionY"];
-}
-
-- (void)saveCardPosition {
-  if (!self.superview || !self.expanded) return;
-  CGSize size = self.bounds.size;
-  if (size.width <= 0 || size.height <= 0) return;
-  [NSUserDefaults.standardUserDefaults setDouble:self.card.center.x / size.width forKey:@"LuckySpeeder.cardPositionX"];
-  [NSUserDefaults.standardUserDefaults setDouble:self.card.center.y / size.height forKey:@"LuckySpeeder.cardPositionY"];
 }
 
 // Tapping the bubble toggles the card; the bubble itself never disappears.
@@ -333,9 +336,45 @@ static const CGFloat kEdge = 5.0;
   }
 }
 
+- (void)bubbleDoubleTapped {
+  [self setSpeedValue:1.0];
+}
+
+- (NSString *)textForOffset:(double)offset {
+  double magnitude = fabs(offset);
+  NSString *sign = offset < 0 ? @"-" : @"+";
+  if (magnitude >= 60.0) {
+    return [NSString stringWithFormat:@"%@%dm %02ds", sign,
+            (int)(magnitude / 60.0), (int)fmod(magnitude, 60.0)];
+  }
+  return [NSString stringWithFormat:@"%@%.1fs", sign, magnitude];
+}
+
+- (void)updateOffsetLabel {
+  double offset = [[SpeedController sharedController] clockOffsetSeconds];
+  self.offsetLabel.text = [NSString stringWithFormat:@"时钟偏移 %@", [self textForOffset:offset]];
+}
+
+- (void)syncClockTapped {
+  // Align the virtual clock with real time but keep the multiplier
+  // running; this is not a stop.
+  [[SpeedController sharedController] resyncClock];
+  [self updateOffsetLabel];
+  UIImpactFeedbackGenerator *haptic = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+  [haptic prepare]; [haptic impactOccurred];
+}
+
 - (void)expand {
   if (self.expanded) return;
   self.expanded = YES;
+  [self updateOffsetLabel];
+  if (!self.offsetTimer) {
+    __weak typeof(self) weakSelf = self;
+    self.offsetTimer = [NSTimer timerWithTimeInterval:1.0 repeats:YES block:^(NSTimer *timer) {
+      [weakSelf updateOffsetLabel];
+    }];
+    [[NSRunLoop mainRunLoop] addTimer:self.offsetTimer forMode:NSRunLoopCommonModes];
+  }
   NSUInteger generation = ++self.transitionGeneration;
   [self layoutCard];
   [self clampViewToVisibleArea:self.card];
@@ -353,14 +392,14 @@ static const CGFloat kEdge = 5.0;
     // Ignore completions from a superseded expand/collapse (rapid taps).
     if (generation != self.transitionGeneration || !self.expanded) return;
     [self clampViewToVisibleArea:self.card];
-    [self saveCardPosition];
   }];
 }
 
 - (void)collapse {
   if (!self.expanded) return;
-  [self saveCardPosition];
   self.expanded = NO;
+  [self.offsetTimer invalidate];
+  self.offsetTimer = nil;
   NSUInteger generation = ++self.transitionGeneration;
   [UIView animateWithDuration:0.20 delay:0 options:UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionBeginFromCurrentState animations:^{
     self.card.alpha = 0;
@@ -398,8 +437,6 @@ static const CGFloat kEdge = 5.0;
     self.dragTarget = nil;
     if (snap) {
       [self snapBubbleToNearestEdge];
-    } else {
-      [self saveCardPosition];
     }
   }
 }
@@ -420,9 +457,7 @@ static const CGFloat kEdge = 5.0;
   target.x = (target.x < self.bounds.size.width / 2) ? left : right;
   [UIView animateWithDuration:0.20 delay:0 options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction animations:^{
     self.bubble.center = target;
-  } completion:^(BOOL finished) {
-    [self savePosition];
-  }];
+  } completion:nil];
 }
 
 - (void)setSpeedValue:(CGFloat)value {
@@ -541,12 +576,17 @@ static const CGFloat kEdge = 5.0;
 }
 
 - (UIViewController *)presentingController {
+  UIViewController *controller = nil;
   UIResponder *responder = self;
   while ((responder = [responder nextResponder])) {
-    if ([responder isKindOfClass:UIViewController.class]) return (UIViewController *)responder;
+    if ([responder isKindOfClass:UIViewController.class]) {
+      controller = (UIViewController *)responder;
+      break;
+    }
   }
-  UIWindow *window = self.window;
-  UIViewController *controller = window.rootViewController;
+  if (!controller) controller = self.window.rootViewController;
+  // Present from the topmost controller: presenting on one that already
+  // has a presented controller fails silently.
   while (controller.presentedViewController) controller = controller.presentedViewController;
   return controller;
 }
@@ -570,15 +610,27 @@ static const CGFloat kEdge = 5.0;
     if (!valid) {
       UIAlertController *error = [UIAlertController alertControllerWithTitle:@"倍数无效" message:@"请输入 0.1–999 之间的数字，例如 12.5。" preferredStyle:UIAlertControllerStyleAlert];
       [error addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) { weakSelf.hidden = NO; }]];
-      [[weakSelf presentingController] presentViewController:error animated:YES completion:nil];
+      UIViewController *errorPresenter = [weakSelf presentingController];
+      if (errorPresenter) {
+        [errorPresenter presentViewController:error animated:YES completion:nil];
+      } else {
+        weakSelf.hidden = NO;
+      }
       return;
     }
     [weakSelf setSpeedValue:value];
     weakSelf.hidden = NO;
   }]];
+  UIViewController *presenter = [self presentingController];
+  if (!presenter) return; // Nothing to present from: keep the overlay visible.
   self.hidden = YES; // The floating overlay sits above the game modal; hide it while the system alert and keyboard are active.
-  [self.presentingController presentViewController:alert animated:YES completion:^{
-    [alert.textFields.firstObject becomeFirstResponder];
+  [presenter presentViewController:alert animated:YES completion:^{
+    if (presenter.presentedViewController == alert) {
+      [alert.textFields.firstObject becomeFirstResponder];
+    } else {
+      // Presentation did not take effect; do not leave the overlay hidden.
+      weakSelf.hidden = NO;
+    }
   }];
 }
 
@@ -586,12 +638,15 @@ static const CGFloat kEdge = 5.0;
   if (self.running) {
     [[SpeedController sharedController] stop];
     self.running = NO;
+    self.hookFailed = NO;
     self.temporarilyPausedForBackground = NO;
     UIImpactFeedbackGenerator *haptic = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
     [haptic prepare]; [haptic impactOccurred];
   } else {
     NSError *error = nil;
     self.running = [[SpeedController sharedController] startWithSpeed:self.speed error:&error];
+    self.hookFailed = !self.running &&
+        [SpeedController sharedController].state == LSSpeedControllerStateError;
     if (self.running) {
       UIImpactFeedbackGenerator *haptic = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
       [haptic prepare]; [haptic impactOccurred];
@@ -599,7 +654,8 @@ static const CGFloat kEdge = 5.0;
     if (!self.running && error) {
       UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"启动失败" message:error.localizedDescription preferredStyle:UIAlertControllerStyleAlert];
       [alert addAction:[UIAlertAction actionWithTitle:@"确定" style:UIAlertActionStyleDefault handler:nil]];
-      [[self presentingController] presentViewController:alert animated:YES completion:nil];
+      UIViewController *presenter = [self presentingController];
+      if (presenter) [presenter presentViewController:alert animated:YES completion:nil];
     }
   }
   [self refreshUI];
@@ -621,10 +677,13 @@ static const CGFloat kEdge = 5.0;
   self.valueLabel.textColor = self.running ? accent : UIColor.whiteColor;
   self.bubbleLabel.text = text;
   self.bubbleLabel.textColor = self.running ? accent : UIColor.whiteColor;
-  self.bubble.layer.borderColor = (self.running ? accent : [UIColor colorWithWhite:1 alpha:0.22]).CGColor;
-  self.statusLabel.text = self.temporarilyPausedForBackground ? @"后台保护" : (self.running ? @"运行中" : @"已暂停");
+  self.bubble.layer.borderColor = (self.hookFailed ? UIColor.systemRedColor
+      : (self.running ? accent : [UIColor colorWithWhite:1 alpha:0.22])).CGColor;
+  self.statusLabel.text = self.hookFailed ? @"启动失败"
+      : (self.temporarilyPausedForBackground ? @"后台保护" : (self.running ? @"运行中" : @"已暂停"));
   [self updateGestureProtectionButton];
-  self.statusLabel.textColor = self.running ? accent : [UIColor colorWithWhite:1 alpha:0.48];
+  self.statusLabel.textColor = self.hookFailed ? UIColor.systemRedColor
+      : (self.running ? accent : [UIColor colorWithWhite:1 alpha:0.48]);
   for (UIButton *chip in self.chips) {
     BOOL selected = fabs(LSPresets()[chip.tag].doubleValue - self.speed) < 0.0001;
     chip.backgroundColor = selected ? [accent colorWithAlphaComponent:0.20] : [UIColor colorWithWhite:1 alpha:0.07];

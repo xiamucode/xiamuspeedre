@@ -107,4 +107,12 @@ typedef NS_ENUM(NSInteger, LSSpeedControllerError) {
     }
 }
 
+- (double)clockOffsetSeconds {
+    return clockOffsetSeconds();
+}
+
+- (void)resyncClock {
+    resyncClock();
+}
+
 @end
